@@ -1,0 +1,26 @@
+@startuml despliegue
+!pragma layout smetana
+skinparam shadowing false
+title Diagrama de Despliegue - Railway (nube)
+node "PC del usuario" as pc {
+  artifact "Navegador web\n(Chrome / Edge / Firefox)" as nav
+}
+cloud "Railway" {
+  node "Servicio web (contenedor Docker)" as web {
+    node "Apache Tomcat 10.1\nJRE 17 (Temurin)" as tomcat {
+      artifact "ROOT.war\n(enmascarador)" as war
+    }
+    folder "/data (volumen opcional)" as data
+    folder "/tmp/enmascarador\n(uploads, outputs)" as tmp
+  }
+  database "PostgreSQL\n(BD interna)" as pg
+}
+database "BD origen\n(MySQL / PostgreSQL)" as src
+database "BD destino de pruebas\n(MySQL / PostgreSQL)" as dst
+nav --> war : HTTPS 443
+war --> pg : JDBC 5432 (red privada)
+war --> src : JDBC solo lectura
+war --> dst : JDBC executeBatch
+war --> data : BD demo SQLite, logs
+war --> tmp : archivos efímeros
+@enduml

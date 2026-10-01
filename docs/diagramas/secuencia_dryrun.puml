@@ -1,0 +1,27 @@
+@startuml secuencia_dryrun
+skinparam shadowing false
+autonumber
+title DS-04: Simulación Dry Run (CU06 / CU07)
+actor "Desarrollador" as U
+boundary "DryRunPreviewView" as V
+control "MaskingJobServlet" as S
+control "MaskingEngine" as E
+control "TransformerFactory" as T
+entity "SourceDatabase\nReaderDAO" as R
+database "BD origen" as O
+control "JobManager" as J
+U -> V : elige muestra (10 a 100) y pulsa Simular
+V -> S : POST /dryrun
+S -> S : prepare(): copia y valida reglas
+S -> E : executeDryRun(cfg)
+loop por cada tabla seleccionada
+  E -> R : sampleRows(tabla, n)
+  R -> O : SELECT ... ORDER BY RANDOM() LIMIT n
+  E -> T : create(técnica); SHUFFLE se omite (RN07)
+  E -> E : applyTransformations(copia de la fila)
+end
+E --> S : List<RowPreview>
+S -> J : recordDryRun() en el historial
+S --> V : Antes / Después con celdas cambiadas
+note over O : Ninguna escritura en ninguna BD
+@enduml

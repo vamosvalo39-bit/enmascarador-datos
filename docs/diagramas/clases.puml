@@ -1,0 +1,156 @@
+@startuml clases
+!pragma layout smetana
+' Diagrama de clases del Enmascarador de Datos en BD (generado a partir del código fuente, v1.0)
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+title Diagrama de Clases - Enmascarador de Datos en BD
+
+package web {
+  class AuthServlet {
+    +doPost(req, resp) : void
+    -login(req, resp) : void
+    -logout(req, resp) : void
+  }
+  class MaskingJobServlet {
+    -dryRun(req, resp) : void
+    -execute(req, resp) : void
+    -jobStatus(req, resp) : void
+  }
+  class SecurityFilter {
+    -ACCESS : Map<String, RoleEnum[]>
+    #doFilter(req, resp, chain) : void
+  }
+}
+
+package model {
+  class User {
+    -id : int
+    -username : String
+    -passwordHash : String
+    -role : RoleEnum
+    -active : boolean
+    +verifyPassword(raw : String) : boolean
+    +{static} hashPassword(raw : String) : String
+  }
+  enum RoleEnum {
+    ADMIN
+    DEVELOPER
+    AUDITOR
+  }
+  enum Technique {
+    COPY
+    SUBST_* (8 variantes)
+    FPE_DNI
+    FPE_CARD
+    FPE_DIGITS
+    OBF_DATE
+    OBF_NUMBER
+    SHUFFLE
+  }
+  class MaskingJobConfig {
+    -source : ConnectionProfile
+    -destination : ConnectionProfile
+    -rules : Map<String, Rule>
+    -batchSize : int
+    +techniqueFor(table, column) : Technique
+  }
+  class JobResult {
+    -state : State
+    -rowsDone : long
+    -rowsTotal : long
+    +getProgressPercent() : int
+    +getTotalOrphans() : long
+  }
+  class Rule {
+    -table : String
+    -column : String
+    -technique : Technique
+  }
+}
+
+package service {
+  class MaskingEngine {
+    -transformerFactory : TransformerFactory
+    +executePipeline(cfg : MaskingJobConfig, job : JobResult) : void
+    +executeDryRun(cfg : MaskingJobConfig) : List<RowPreview>
+    ~applyTransformations(row : DataRow, t : ITransformer[]) : DataRow
+  }
+  class SchemaInspectorService {
+    +inspect(conn : Connection, engine : DbEngine) : SchemaInfo
+    +suggestRules(schema, reader, profile) : Map<String, Rule>
+    +validate(schema, rules) : ValidationResult
+    +{static} topologicalOrder(schema, tables) : List<String>
+  }
+  class JobManager {
+    -workers : ExecutorService
+    +submit(cfg : MaskingJobConfig) : JobResult
+  }
+  class DeterministicHashService {
+    +hmac(domain, value) : byte[]
+    +seed(domain, value) : long
+  }
+  class FormatPreservingService {
+    -ff1Key : byte[]
+    +maskDni(value) : String
+    +maskCard(value) : String
+    +maskDigits(value) : String
+  }
+  class FakeDataGeneratorService {
+    -fakers : ThreadLocal<Faker>
+  }
+}
+
+package masking {
+  interface ITransformer {
+    +transform(originalValue : Object) : Object
+  }
+  class TransformerFactory {
+    +create(t : Technique, c : ColumnInfo) : ITransformer
+  }
+  class SubstitutionMasker
+  class FpeFf1Masker
+  class DeterministicHmacMasker
+  class ShufflingMasker
+}
+
+package dao {
+  class ConnectionManager {
+    +{static} openSource(p) : Connection
+    +{static} openDestination(p) : Connection
+  }
+  class SourceDatabaseReaderDAO
+  class DestinationDatabaseWriterDAO {
+    +createTable(t, parents) : void
+    +countOrphans(fk) : long
+  }
+  class UserAccountDAO
+  class AuditExecutionLogDAO
+}
+
+AuthServlet --> UserAccountDAO : autentica
+UserAccountDAO ..> User
+User --> RoleEnum
+MaskingJobServlet --> JobManager : encola
+MaskingJobServlet --> MaskingEngine : Dry Run
+JobManager --> MaskingEngine
+JobManager --> AuditExecutionLogDAO : historial
+MaskingEngine --> TransformerFactory
+MaskingEngine --> SourceDatabaseReaderDAO
+MaskingEngine --> DestinationDatabaseWriterDAO
+MaskingEngine ..> MaskingJobConfig
+MaskingEngine ..> JobResult
+MaskingJobConfig --> Rule
+Rule --> Technique
+TransformerFactory ..> ITransformer
+ITransformer <|.. SubstitutionMasker
+ITransformer <|.. FpeFf1Masker
+ITransformer <|.. DeterministicHmacMasker
+ITransformer <|.. ShufflingMasker
+SubstitutionMasker --> FakeDataGeneratorService
+SubstitutionMasker --> DeterministicHashService
+FpeFf1Masker --> FormatPreservingService
+DeterministicHmacMasker --> DeterministicHashService
+FormatPreservingService --> DeterministicHashService
+SchemaInspectorService --> SourceDatabaseReaderDAO
+SourceDatabaseReaderDAO ..> ConnectionManager
+@enduml

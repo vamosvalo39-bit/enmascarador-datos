@@ -1,0 +1,25 @@
+@startuml cu_administrador
+!pragma layout smetana
+skinparam shadowing false
+left to right direction
+title CU-001: Casos de uso del Administrador / DBA
+actor "Administrador / DBA" as ADM
+rectangle "Módulo de Administración de Enmascaramiento" {
+  usecase "CU04: Ejecutar pipeline masivo de producción" as CU04
+  usecase "CU03: Inspeccionar esquema y mapear reglas" as CU03
+  usecase "CU05: Cargar archivo SQLite local" as CU05
+  usecase "CU02: Configurar parámetros JDBC" as CU02
+  usecase "CU10: Gestionar usuarios y roles" as CU10
+  usecase "CU01: Iniciar sesión" as CU01
+}
+ADM --> CU04
+ADM --> CU03
+ADM --> CU05
+ADM --> CU02
+ADM --> CU10
+CU04 ..> CU03 : <<include>>
+CU03 ..> CU02 : <<include>>
+CU05 ..> CU02 : <<extend>>
+CU02 ..> CU01 : <<include>>
+CU10 ..> CU01 : <<include>>
+@enduml

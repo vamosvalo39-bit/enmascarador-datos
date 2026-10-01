@@ -1,0 +1,69 @@
+@startuml bd_demo
+!pragma layout smetana
+skinparam shadowing false
+hide circle
+title Modelo de datos de la BD demo FinanTech (origen de pruebas)
+entity clientes {
+  * id : INTEGER <<PK>>
+  --
+  * dni : VARCHAR(8) <<UNIQUE>>
+  * nombres, * apellidos
+  email : VARCHAR(120) <<UNIQUE>>
+  telefono, direccion, distrito
+  fecha_nacimiento, fecha_registro : DATE
+}
+entity cuentas {
+  * id : INTEGER <<PK>>
+  --
+  * cliente_dni : VARCHAR(8) <<FK>>
+  * numero_cuenta : VARCHAR(20) <<UNIQUE>>
+  tipo, moneda, saldo : DECIMAL(12,2)
+  fecha_apertura : DATE
+}
+entity tarjetas {
+  * id : INTEGER <<PK>>
+  --
+  * cuenta_id : INTEGER <<FK>>
+  * numero_tarjeta : VARCHAR(19) <<UNIQUE>>
+  marca, fecha_vencimiento, limite_credito
+}
+entity transacciones {
+  * id : INTEGER <<PK>>
+  --
+  * cuenta_id : INTEGER <<FK>>
+  fecha : TIMESTAMP, descripcion, monto, canal
+}
+entity pedidos {
+  * id : INTEGER <<PK>>
+  --
+  * cliente_id : INTEGER <<FK>>
+  fecha, direccion_envio, total, estado
+}
+entity empleados {
+  * id : INTEGER <<PK>>
+  --
+  * dni <<UNIQUE>>, * nombre_completo
+  cargo, email <<UNIQUE>>, celular
+  sueldo, fecha_ingreso
+}
+entity pacientes {
+  * id : INTEGER <<PK>>
+  --
+  * dni <<UNIQUE>>, * nombres, * apellidos
+  fecha_nacimiento
+  * historia_clinica <<UNIQUE>>
+  seguro, telefono
+}
+entity atenciones {
+  * id : INTEGER <<PK>>
+  --
+  * paciente_id : INTEGER <<FK>>
+  fecha_atencion, especialidad
+  diagnostico, medico, peso
+}
+clientes ||--o{ cuentas : dni = cliente_dni
+cuentas ||--o{ tarjetas
+cuentas ||--o{ transacciones
+clientes ||--o{ pedidos
+pacientes ||--o{ atenciones
+@enduml

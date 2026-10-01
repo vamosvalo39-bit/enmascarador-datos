@@ -1,0 +1,67 @@
+@startuml bd_interna
+!pragma layout smetana
+skinparam shadowing false
+hide circle
+title Modelo de datos de la BD interna (enmascarador_app)
+entity usuario {
+  * id : INTEGER <<PK>>
+  --
+  * username : VARCHAR(50) <<UNIQUE>>
+  * nombre_completo : VARCHAR(120)
+  * password_hash : VARCHAR(255)
+  * rol : VARCHAR(20)
+  * activo : INTEGER
+  * creado_en : VARCHAR(19)
+  ultimo_acceso : VARCHAR(19)
+}
+entity perfil {
+  * id : INTEGER <<PK>>
+  --
+  * codigo : VARCHAR(30) <<UNIQUE>>
+  * nombre : VARCHAR(80)
+  descripcion : VARCHAR(400)
+}
+entity perfil_regla {
+  * id : INTEGER <<PK>>
+  --
+  * perfil_id : INTEGER <<FK>>
+  * patron : VARCHAR(300)
+  * tecnica : VARCHAR(30)
+  * prioridad : INTEGER
+}
+entity ejecucion {
+  * id : INTEGER <<PK>>
+  --
+  * usuario : VARCHAR(50)
+  * modo : VARCHAR(20)
+  * estado : VARCHAR(20)
+  motor_origen, origen
+  motor_destino, destino
+  perfil : VARCHAR(80)
+  tablas, filas, columnas_enmascaradas
+  huerfanos, duracion_ms, filas_por_minuto
+  * inicio : VARCHAR(19)
+  fin : VARCHAR(19)
+  mensaje : VARCHAR(1000)
+}
+entity ejecucion_detalle {
+  * id : INTEGER <<PK>>
+  --
+  * ejecucion_id : INTEGER <<FK>>
+  * tabla : VARCHAR(128)
+  filas : BIGINT
+  columnas : TEXT
+  * estado : VARCHAR(30)
+  duracion_ms : BIGINT
+}
+entity ejecucion_log {
+  * id : INTEGER <<PK>>
+  --
+  * ejecucion_id : INTEGER <<FK>>
+  * linea : VARCHAR(1000)
+}
+perfil ||--o{ perfil_regla
+ejecucion ||--o{ ejecucion_detalle
+ejecucion ||--o{ ejecucion_log
+usuario ||..o{ ejecucion : username = usuario
+@enduml

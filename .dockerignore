@@ -1,0 +1,10 @@
+target/
+.git/
+.claude/
+.idea/
+.vscode/
+docs/
+media/
+*.docx
+*.md
+!README.md

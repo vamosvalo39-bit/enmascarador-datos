@@ -1,0 +1,59 @@
+@startuml objetos
+!pragma layout smetana
+skinparam shadowing false
+title Diagrama de Objetos - Trabajo de enmascaramiento sobre la BD demo
+object "cfg : MaskingJobConfig" as cfg {
+  username = "admin"
+  batchSize = 1000
+  createTables = true
+  truncateTables = true
+}
+object "origen : ConnectionProfile" as src {
+  kind = DEMO
+  engine = SQLITE
+  sqliteFile = "finantech_demo.db"
+}
+object "destino : ConnectionProfile" as dst {
+  kind = SQLITE_OUTPUT
+  engine = SQLITE
+}
+object "esquema : SchemaInfo" as sch {
+  engine = SQLITE
+  tablas = 8
+}
+object "clientes : TableInfo" as tc {
+  rowCount = 1000
+}
+object "dni : ColumnInfo" as cdni {
+  typeName = "VARCHAR"
+  size = 8
+  unique = true
+  referencedByOthers = true
+}
+object "r1 : Rule" as r1 {
+  table = "clientes"
+  column = "dni"
+  technique = FPE_DNI
+  source = AUTO
+}
+object "r2 : Rule" as r2 {
+  table = "cuentas"
+  column = "cliente_dni"
+  technique = FPE_DNI
+  source = PROPAGATED
+}
+object "job : JobResult" as job {
+  state = COMPLETADO
+  rowsDone = 12180
+  rowsTotal = 12180
+  totalOrphans = 0
+}
+cfg --> src
+cfg --> dst
+cfg --> sch
+sch --> tc
+tc --> cdni
+cfg --> r1
+cfg --> r2
+cfg ..> job : produce
+@enduml

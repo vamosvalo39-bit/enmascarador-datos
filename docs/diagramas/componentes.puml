@@ -1,0 +1,37 @@
+@startuml componentes
+!pragma layout smetana
+skinparam shadowing false
+title Diagrama de Componentes - Enmascarador de Datos en BD
+node "Navegador" {
+  [Vistas JSP + app.css + app.js] as UI
+}
+node "Apache Tomcat 10.1 (ROOT.war)" {
+  [SecurityFilter] as SF
+  [Controladores (Servlets)] as CTRL
+  [Motor de enmascaramiento\n(MaskingEngine, JobManager)] as ENG
+  [Inspector de esquema\n(SchemaInspectorService)] as INS
+  [Transformadores\n(ITransformer)] as TR
+  [Criptografía\n(HMAC-SHA256, FF1)] as CRY
+  [Datafaker] as DF
+  [DAO JDBC] as DAO
+  [Pool HikariCP] as POOL
+  [Log4j 2] as LOG
+}
+database "BD origen" as O
+database "BD destino" as D
+database "BD interna" as I
+UI --> SF : HTTP (HTML / JSON)
+SF --> CTRL
+CTRL --> ENG
+CTRL --> INS
+ENG --> TR
+TR --> CRY
+TR --> DF
+ENG --> DAO
+INS --> DAO
+DAO --> O : JDBC solo lectura
+DAO --> D : JDBC executeBatch
+DAO --> POOL
+POOL --> I
+ENG --> LOG
+@enduml

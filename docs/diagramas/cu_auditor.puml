@@ -1,0 +1,15 @@
+@startuml cu_auditor
+!pragma layout smetana
+skinparam shadowing false
+left to right direction
+title CU-003: Casos de uso del Auditor de Cumplimiento
+actor "Auditor de Cumplimiento" as AUD
+rectangle "Módulo de Auditoría y Trazabilidad" {
+  usecase "CU08: Consultar histórico de ejecuciones" as CU08
+  usecase "CU09: Descargar reporte de auditoría en CSV" as CU09
+  usecase "CU01: Iniciar sesión" as CU01
+}
+AUD --> CU08
+CU08 ..> CU09 : <<extend>>
+CU08 ..> CU01 : <<include>>
+@enduml

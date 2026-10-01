@@ -1,0 +1,42 @@
+@startuml actividad_pipeline
+skinparam shadowing false
+title Diagrama de Actividad - Proceso de enmascaramiento
+|Usuario|
+start
+:Iniciar sesión;
+:Configurar BD origen\n(demo, SQLite o servidor);
+|Sistema|
+:Abrir origen en solo lectura (RN01);
+:Inspeccionar esquema\n(tablas, PK, UNIQUE, FK, filas);
+:Sugerir técnica por columna\n(perfil, nombre, valores);
+:Propagar técnicas por FK;
+|Usuario|
+repeat
+  :Revisar y ajustar el mapeo;
+  |Sistema|
+  :Validar reglas (RN03, RN04, tipos);
+repeat while (¿Hay errores?) is (sí)
+-> no;
+|Usuario|
+if (¿Simular primero?) then (sí)
+  |Sistema|
+  :Dry Run sobre una muestra\n(sin escribir, sin mezcla RN07);
+  |Usuario|
+  :Revisar Antes / Después;
+endif
+:Elegir destino y confirmar\n(solo Administrador, RN08);
+|Sistema|
+:Ordenar tablas por FK;
+:Crear y vaciar tablas destino;
+:Leer, transformar y cargar por lotes;
+if (¿Excepción?) then (sí)
+  :Rollback del lote, estado ERROR;
+else (no)
+  :Contar registros huérfanos por FK;
+endif
+:Borrar SQLite subido (RN06);
+:Guardar historial y log;
+|Usuario|
+:Descargar BD enmascarada y reporte CSV;
+stop
+@enduml

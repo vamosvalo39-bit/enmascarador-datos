@@ -1,0 +1,31 @@
+# Maven
+target/
+
+# IDE
+.idea/
+*.iml
+nbproject/private/
+nbactions.xml
+.vscode/
+.settings/
+.project
+.classpath
+
+# Datos locales (BD interna, BD demo, logs, archivos subidos)
+enmascarador-data/
+*.db
+*.db-wal
+*.db-shm
+!docs/sql/*.db
+*.log
+
+# Secretos
+.env
+
+# Sistema
+.DS_Store
+Thumbs.db
+~$*.docx
+
+# Claude Code (configuración local)
+.claude/

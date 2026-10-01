@@ -1,0 +1,34 @@
+@startuml paquetes
+!pragma layout smetana
+' Diagrama de paquetes del Enmascarador de Datos en BD (nombres reales del código fuente)
+skinparam shadowing false
+skinparam rectangleBorderColor #888888
+top to bottom direction
+title Diagrama de Paquetes - Arquitectura del Enmascarador
+
+package "Capa de Presentación (WEB-INF/views)" as P1 {
+  rectangle "LoginView · DashboardView · ConnectionConfigView · SchemaMappingView\nDryRunPreviewView · ExecutionView · JobProgressView · AuditReportView\nAuditDetailView · UsersView · AccountView · ProfilesView · ErrorView" as V
+}
+package "Capa de Controladores (web)" as P2 {
+  rectangle "SecurityFilter · AuthServlet · DashboardServlet · ConnectionServlet\nSchemaServlet · MaskingJobServlet · ReportServlet · UserServlet\nAppContext · AppContextListener · WebUtil" as C
+}
+package "Capa de Servicios (service + masking)" as P3 {
+  rectangle "MaskingEngine · JobManager · SchemaInspectorService · MaskingProfiles\nDeterministicHashService · FormatPreservingService · FakeDataGeneratorService\nTransformerFactory · ITransformer · SubstitutionMasker · FpeFf1Masker\nDeterministicHmacMasker · ShufflingMasker · DemoDatabaseBuilder" as S
+}
+package "Capa de Acceso a Datos (dao)" as P4 {
+  rectangle "ConnectionManager · SourceDatabaseReaderDAO · DestinationDatabaseWriterDAO\nAppDatabase · UserAccountDAO · AuditExecutionLogDAO · MaskingProfileDAO" as D
+}
+package "Modelo (model) y configuración (config)" as P5 {
+  rectangle "User · RoleEnum · DbEngine · ConnectionProfile · SchemaInfo · TableInfo\nColumnInfo · ForeignKeyInfo · Rule · Technique · MaskingJobConfig\nJobResult · TableResult · RowPreview · DataRow · ExecutionRecord · AppConfig" as M
+}
+package "Librerías externas" as P6 {
+  rectangle "JDBC (MariaDB Connector/J, PostgreSQL, SQLite) · Datafaker 2 · Bouncy Castle (FF1)\nPassword4j (Argon2) · Log4j 2 · HikariCP · Gson · JSTL 3" as L
+}
+V -down-> C : HTTP
+C -down-> S : invoca
+S -down-> D : persistencia
+D -down-> L : usa
+C .right.> M
+S .right.> M
+D .right.> M
+@enduml

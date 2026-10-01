@@ -1,0 +1,20 @@
+@startuml colaboracion_pipeline
+!pragma layout smetana
+skinparam shadowing false
+title Diagrama de Colaboración - Ejecución del pipeline
+object ":MaskingJobServlet" as s
+object ":JobManager" as j
+object ":MaskingEngine" as e
+object ":SchemaInspectorService" as i
+object ":TransformerFactory" as t
+object ":SourceDatabaseReaderDAO" as r
+object ":DestinationDatabaseWriterDAO" as w
+object ":AuditExecutionLogDAO" as l
+s --> j : 1: submit(cfg)
+j --> e : 2: executePipeline(cfg, job)
+e --> i : 3: topologicalOrder(schema, tablas)
+e --> w : 4: createTable() / truncate()\n7: add(fila) / flush()\n8: countOrphans(fk)
+e --> t : 5: create(técnica, columna)
+e --> r : 6: streamRows(tabla)
+j --> l : 9: insert(ExecutionRecord)
+@enduml

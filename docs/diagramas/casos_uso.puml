@@ -1,0 +1,40 @@
+@startuml casos_uso
+!pragma layout smetana
+skinparam shadowing false
+left to right direction
+title Diagrama de Casos de Uso - Enmascarador de Datos en BD
+actor "Administrador / DBA" as ADM
+actor "Desarrollador / Tester" as DEV
+actor "Auditor de Cumplimiento" as AUD
+rectangle "Enmascarador de Datos en BD" {
+  usecase "CU01: Iniciar sesión" as CU01
+  usecase "CU02: Configurar parámetros JDBC" as CU02
+  usecase "CU03: Inspeccionar esquema y mapear reglas" as CU03
+  usecase "CU04: Ejecutar pipeline masivo" as CU04
+  usecase "CU05: Cargar archivo SQLite" as CU05
+  usecase "CU06: Ejecutar simulación Dry Run" as CU06
+  usecase "CU07: Previsualizar muestra comparativa" as CU07
+  usecase "CU08: Consultar histórico de ejecuciones" as CU08
+  usecase "CU09: Descargar reporte CSV" as CU09
+  usecase "CU10: Gestionar usuarios y roles" as CU10
+}
+ADM --> CU02
+ADM --> CU03
+ADM --> CU04
+ADM --> CU05
+ADM --> CU06
+ADM --> CU08
+ADM --> CU10
+DEV --> CU02
+DEV --> CU03
+DEV --> CU06
+AUD --> CU08
+CU04 ..> CU03 : <<include>>
+CU03 ..> CU02 : <<include>>
+CU05 ..> CU02 : <<extend>>
+CU06 ..> CU07 : <<include>>
+CU08 ..> CU09 : <<extend>>
+CU02 ..> CU01 : <<include>>
+CU08 ..> CU01 : <<include>>
+CU10 ..> CU01 : <<include>>
+@enduml

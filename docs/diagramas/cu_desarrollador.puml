@@ -1,0 +1,18 @@
+@startuml cu_desarrollador
+!pragma layout smetana
+skinparam shadowing false
+left to right direction
+title CU-002: Casos de uso del Desarrollador / Tester
+actor "Desarrollador / Tester" as DEV
+rectangle "Módulo de Simulación y Testing" {
+  usecase "CU06: Ejecutar simulación en modo Dry Run" as CU06
+  usecase "CU07: Previsualizar muestra comparativa" as CU07
+  usecase "CU03: Inspeccionar esquema y mapear reglas" as CU03
+  usecase "CU01: Iniciar sesión" as CU01
+}
+DEV --> CU06
+DEV --> CU03
+CU06 ..> CU07 : <<include>>
+CU06 ..> CU01 : <<include>>
+CU03 ..> CU01 : <<include>>
+@enduml

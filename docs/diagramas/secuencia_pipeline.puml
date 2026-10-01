@@ -1,0 +1,50 @@
+@startuml secuencia_pipeline
+skinparam shadowing false
+autonumber
+title DS-02: Ejecución del pipeline masivo (CU04)
+actor "Administrador" as A
+boundary "ExecutionView /\nJobProgressView" as V
+control "SecurityFilter" as F
+control "MaskingJobServlet" as S
+control "JobManager" as J
+control "MaskingEngine" as E
+control "ITransformer" as T
+entity "SourceDatabase\nReaderDAO" as R
+entity "DestinationDatabase\nWriterDAO" as W
+entity "AuditExecution\nLogDAO" as L
+database "BD origen" as O
+database "BD destino" as D
+
+A -> V : confirma destino y opciones
+V -> F : POST /ejecutar (_csrf)
+F -> F : valida sesión, rol ADMIN y CSRF
+F -> S : doPost()
+S -> S : prepare(): valida reglas (RN03, RN04)
+S -> J : submit(MaskingJobConfig)
+J --> S : JobResult (jobId)
+S --> V : redirect /trabajo?id=jobId
+activate J
+J -> E : executePipeline(cfg, job)
+activate E
+E -> R : countRows()
+E -> E : topologicalOrder()
+E -> W : createTable() / truncate()
+loop por cada tabla (padres primero)
+  E -> R : streamRows(fetchSize = lote)
+  R -> O : SELECT columnas
+  loop por cada fila
+    E -> T : transform(valor)
+  end
+  E -> W : add() / flush() = executeBatch + commit
+  W -> D : INSERT por lotes
+end
+E -> W : countOrphans(fk) por cada FK
+W -> D : SELECT COUNT(*) ... NOT EXISTS
+deactivate E
+J -> L : insert(ExecutionRecord)
+deactivate J
+loop cada 1 s hasta terminar
+  V -> S : GET /trabajo/estado?id=
+  S --> V : JSON (progreso, tablas, log, huérfanos)
+end
+@enduml

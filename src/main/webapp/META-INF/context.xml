@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Context>
+    <!-- Cookie de sesión con SameSite=Lax (protección adicional contra CSRF) -->
+    <CookieProcessor sameSiteCookies="lax"/>
+    <!-- Sin persistencia de sesiones en disco: las credenciales de conexión solo viven en memoria -->
+    <Manager pathname=""/>
+</Context>

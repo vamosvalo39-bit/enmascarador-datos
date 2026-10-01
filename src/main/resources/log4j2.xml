@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Logs del Enmascarador (RF014). Nunca se registran valores originales, valores enmascarados ni la semilla.
+  Archivo: ${DATA_DIR}/logs/enmascarador.log (rotación diaria o al llegar a 10 MB, se conservan 14 archivos).
+-->
+<Configuration status="WARN">
+    <Properties>
+        <Property name="logDir">${env:DATA_DIR:-${sys:user.home}/enmascarador-data}/logs</Property>
+        <Property name="pattern">%d{yyyy-MM-dd HH:mm:ss.SSS} %-5level [%t] %c{1} - %msg%n%throwable</Property>
+    </Properties>
+    <Appenders>
+        <Console name="Console" target="SYSTEM_OUT">
+            <PatternLayout pattern="${pattern}"/>
+        </Console>
+        <RollingFile name="File" fileName="${logDir}/enmascarador.log"
+                     filePattern="${logDir}/enmascarador-%d{yyyy-MM-dd}-%i.log.gz">
+            <PatternLayout pattern="${pattern}"/>
+            <Policies>
+                <TimeBasedTriggeringPolicy/>
+                <SizeBasedTriggeringPolicy size="10 MB"/>
+            </Policies>
+            <DefaultRolloverStrategy max="14"/>
+        </RollingFile>
+    </Appenders>
+    <Loggers>
+        <Logger name="pe.edu.upt.enmascarador" level="INFO"/>
+        <Logger name="com.zaxxer.hikari" level="WARN"/>
+        <Root level="WARN">
+            <AppenderRef ref="Console"/>
+            <AppenderRef ref="File"/>
+        </Root>
+    </Loggers>
+</Configuration>

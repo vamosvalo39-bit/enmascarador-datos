@@ -1,0 +1,64 @@
+# Entorno local completo: aplicación + MySQL 8.4 + PostgreSQL 16 con la BD demo FinanTech precargada.
+#   docker compose up --build        → http://localhost:8080
+# Para usar solo las bases de datos (y ejecutar la app con run-local.cmd):
+#   docker compose up -d mysql postgres
+#
+# Conexiones de prueba desde la aplicación (dentro de Docker use los nombres de servicio "mysql" y "postgres";
+# desde su PC use localhost con los puertos 3307 y 5433):
+#   MySQL origen      → host mysql,    puerto 3306, BD finantech,    usuario lector / lector2026 (solo SELECT)
+#   MySQL destino     → host mysql,    puerto 3306, BD finantech_qa, usuario enmascarador / enmascarador
+#   PostgreSQL origen → host postgres, puerto 5432, BD finantech,    usuario enmascarador / enmascarador
+#   PostgreSQL destino→ host postgres, puerto 5432, BD finantech_qa, usuario enmascarador / enmascarador
+services:
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      MASKING_MASTER_SALT: ${MASKING_MASTER_SALT:-cambie-esta-semilla-secreta-local}
+      APP_DB_URL: jdbc:postgresql://postgres:5432/enmascarador_app
+      APP_DB_USER: enmascarador
+      APP_DB_PASSWORD: enmascarador
+    volumes:
+      - app-data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: enmascarador
+      POSTGRES_PASSWORD: enmascarador
+      POSTGRES_DB: finantech
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./docker/postgres-init.sql:/docker-entrypoint-initdb.d/00_init.sql:ro
+      - ./docs/sql/finantech_demo_postgresql.sql:/docker-entrypoint-initdb.d/01_finantech.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U enmascarador -d finantech"]
+      interval: 5s
+      retries: 20
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root2026
+      MYSQL_DATABASE: finantech
+      MYSQL_USER: enmascarador
+      MYSQL_PASSWORD: enmascarador
+    ports:
+      - "3307:3306"
+    volumes:
+      - ./docker/mysql-init.sql:/docker-entrypoint-initdb.d/00_init.sql:ro
+      - ./docs/sql/finantech_demo_mysql.sql:/docker-entrypoint-initdb.d/01_finantech.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-proot2026"]
+      interval: 5s
+      retries: 30
+
+volumes:
+  app-data:
