@@ -58,8 +58,8 @@ src/main/java/pe/edu/upt/enmascarador/
 src/main/webapp/WEB-INF/views/   LoginView, ConnectionConfigView, SchemaMappingView, DryRunPreviewView,
                                  ExecutionView, JobProgressView, AuditReportView… (JSP)
 docs/sql/        BD demo FinanTech para MySQL, PostgreSQL y SQLite
-FD01 … FD06      Informes del proyecto en la raíz (FD03 v3.3, FD04 arquitectura, FD05 informe final, FD06 propuesta)
-docs/informes/   FD01 y FD02 v3.2, versiones «con cambios» y la revisión de los informes
+FD01 … FD06      Informes del proyecto en la raíz (FD01 factibilidad y FD02 visión en .docx y .md, FD03 v3.3,
+                 FD04 arquitectura, FD05 informe final, FD06 propuesta)
 docs/diagramas/  Diagramas UML en PlantUML (.puml) y sus imágenes (png/)
 docs/capturas/   Capturas de pantalla de la aplicación
 ```
