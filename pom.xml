@@ -174,6 +174,42 @@
                 <version>3.4.0</version>
             </plugin>
             <!--
+              Documentación técnica (GitHub Pages):  mvnw javadoc:javadoc  → target/reports/apidocs
+              show=private documenta todas las clases, métodos y propiedades, incluidos los privados.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-javadoc-plugin</artifactId>
+                <version>3.11.2</version>
+                <configuration>
+                    <show>private</show>
+                    <doclint>none</doclint>
+                    <failOnWarnings>false</failOnWarnings>
+                    <encoding>UTF-8</encoding>
+                    <docencoding>UTF-8</docencoding>
+                    <charset>UTF-8</charset>
+                    <locale>es</locale>
+                    <linksource>true</linksource>
+                    <doctitle>Enmascarador de Datos en BD ${project.version} - Documentación técnica</doctitle>
+                    <windowtitle>Enmascarador de Datos en BD ${project.version}</windowtitle>
+                    <bottom>Base de Datos II · Universidad Privada de Tacna · 2026 · Licencia MIT</bottom>
+                    <groups>
+                        <group>
+                            <title>Web (Servlets y filtros)</title>
+                            <packages>pe.edu.upt.enmascarador.web</packages>
+                        </group>
+                        <group>
+                            <title>Servicios y enmascaramiento</title>
+                            <packages>pe.edu.upt.enmascarador.service:pe.edu.upt.enmascarador.masking</packages>
+                        </group>
+                        <group>
+                            <title>Acceso a datos y modelo</title>
+                            <packages>pe.edu.upt.enmascarador.dao:pe.edu.upt.enmascarador.model:pe.edu.upt.enmascarador.config</packages>
+                        </group>
+                    </groups>
+                </configuration>
+            </plugin>
+            <!--
               Ejecución local sin instalar Tomcat:  mvnw package cargo:run
               Cargo descarga Apache Tomcat 10.1 desde Maven Central y despliega la app en http://localhost:8080/
             -->

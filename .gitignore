@@ -29,3 +29,13 @@ Thumbs.db
 
 # Claude Code (configuración local)
 .claude/
+
+# Terraform (el .terraform.lock.hcl sí se versiona)
+infra/.terraform/
+*.tfplan
+*.tfstate
+*.tfstate.*
+terraform.tfvars
+
+# Backups locales
+backups/
