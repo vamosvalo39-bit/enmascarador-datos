@@ -197,4 +197,966 @@ el costo mensual con los recursos de `infra/main.tf`, los precios de lista de Ra
   semilla se filtra, es posible recalcular la correspondencia. Proteja `MASKING_MASTER_SALT`.
 
 <!-- DOCS-AUTO:INICIO -->
+
+## Documentación técnica (generada automáticamente)
+
+> Generada por el workflow `docs.yml` el 2026-10-09 07:44 UTC. No edite esta sección a mano.
+
+### Diccionario de datos
+
+BD interna `enmascarador_app` (PostgreSQL 16), creada por Liquibase (`liquibase/changelog`).
+
+| Tabla | Descripción | Columnas |
+|---|---|---|
+| [`ejecucion`](#tabla-ejecucion) | Historial de ejecuciones (Dry Run y definitivas) para auditoría (RF014, RF015) | 18 |
+| [`ejecucion_detalle`](#tabla-ejecucion_detalle) | Resultado por tabla de cada ejecución | 7 |
+| [`ejecucion_log`](#tabla-ejecucion_log) | Líneas del log de una ejecución; nunca contiene datos sensibles ni la semilla | 3 |
+| [`perfil`](#tabla-perfil) | Perfiles de enmascaramiento predefinidos: Bancario, Salud y Retail (RF006) | 4 |
+| [`perfil_regla`](#tabla-perfil_regla) | Reglas de un perfil: qué técnica aplicar a las columnas que coinciden con un patrón | 5 |
+| [`usuario`](#tabla-usuario) | Usuarios de la aplicación con su rol (RF001, RF002) | 8 |
+
+#### Tabla `ejecucion`
+
+Historial de ejecuciones (Dry Run y definitivas) para auditoría (RF014, RF015)
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador de la ejecución |
+| `usuario` | character varying(50) | No |  |  | Username de quien lanzó la ejecución |
+| `modo` | character varying(20) | No |  |  | DRY_RUN (simulación) o EJECUCION (definitiva) |
+| `estado` | character varying(20) | No |  |  | Estado final: COMPLETADO, ERROR, CANCELADO, etc. |
+| `motor_origen` | character varying(20) | Sí |  |  | Motor de la BD origen (MySQL, PostgreSQL, SQLite) |
+| `origen` | character varying(300) | Sí |  |  | Descripción de la BD origen sin credenciales |
+| `motor_destino` | character varying(20) | Sí |  |  | Motor de la BD destino |
+| `destino` | character varying(300) | Sí |  |  | Descripción de la BD destino sin credenciales |
+| `perfil` | character varying(80) | Sí |  |  | Perfil de enmascaramiento usado |
+| `tablas` | integer | No |  | 0 | Número de tablas procesadas |
+| `filas` | bigint | No |  | 0 | Número de filas procesadas |
+| `columnas_enmascaradas` | integer | No |  | 0 | Número de columnas enmascaradas |
+| `huerfanos` | bigint | No |  | 0 | Registros huérfanos encontrados al verificar las FK en el destino (meta: 0, RNF005) |
+| `duracion_ms` | bigint | No |  | 0 | Duración total en milisegundos |
+| `filas_por_minuto` | bigint | No |  | 0 | Rendimiento: filas procesadas por minuto |
+| `inicio` | character varying(19) | No |  |  | Fecha y hora de inicio (yyyy-MM-dd HH:mm:ss) |
+| `fin` | character varying(19) | Sí |  |  | Fecha y hora de fin |
+| `mensaje` | character varying(1000) | Sí |  |  | Mensaje de error o resumen |
+
+Restricciones: `CHECK (((modo)::text = ANY ((ARRAY['DRY_RUN'::character varying, 'EJECUCION'::character varying])::text[])))`
+
+Índices: `ejecucion_pkey (id)`; `idx_ejecucion_inicio (inicio)`; `idx_ejecucion_modo_estado (modo, estado)`; `idx_ejecucion_usuario (usuario)`
+
+#### Tabla `ejecucion_detalle`
+
+Resultado por tabla de cada ejecución
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador del detalle |
+| `ejecucion_id` | integer | No | FK → `ejecucion.id` |  | Ejecución a la que pertenece (FK a ejecucion.id) |
+| `tabla` | character varying(128) | No |  |  | Nombre de la tabla procesada |
+| `filas` | bigint | No |  | 0 | Filas procesadas en la tabla |
+| `columnas` | text | Sí |  |  | Columnas enmascaradas y técnica aplicada |
+| `estado` | character varying(30) | No |  |  | Estado de la tabla (OK, ERROR, OMITIDA) |
+| `duracion_ms` | bigint | No |  | 0 | Duración en milisegundos |
+
+Índices: `ejecucion_detalle_pkey (id)`; `idx_ejecucion_detalle_ejecucion (ejecucion_id)`
+
+#### Tabla `ejecucion_log`
+
+Líneas del log de una ejecución; nunca contiene datos sensibles ni la semilla
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador de la línea |
+| `ejecucion_id` | integer | No | FK → `ejecucion.id` |  | Ejecución a la que pertenece (FK a ejecucion.id) |
+| `linea` | character varying(1000) | No |  |  | Texto de la línea del log |
+
+Índices: `ejecucion_log_pkey (id)`; `idx_ejecucion_log_ejecucion (ejecucion_id)`
+
+#### Tabla `perfil`
+
+Perfiles de enmascaramiento predefinidos: Bancario, Salud y Retail (RF006)
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador del perfil |
+| `codigo` | character varying(30) | No | UQ |  | Código único del perfil (BANCARIO, SALUD, RETAIL) |
+| `nombre` | character varying(80) | No |  |  | Nombre visible del perfil |
+| `descripcion` | character varying(400) | Sí |  |  | Descripción del rubro al que aplica |
+
+Índices: `perfil_codigo_key (codigo)`; `perfil_pkey (id)`
+
+#### Tabla `perfil_regla`
+
+Reglas de un perfil: qué técnica aplicar a las columnas que coinciden con un patrón
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador de la regla |
+| `perfil_id` | integer | No | FK → `perfil.id` |  | Perfil al que pertenece (FK a perfil.id) |
+| `patron` | character varying(300) | No |  |  | Expresión regular sobre el nombre de la columna |
+| `tecnica` | character varying(30) | No |  |  | Técnica de enmascaramiento (enum Technique) |
+| `prioridad` | integer | No |  |  | Orden de evaluación: menor número, mayor prioridad |
+
+Índices: `idx_perfil_regla_perfil (perfil_id, prioridad)`; `perfil_regla_pkey (id)`
+
+#### Tabla `usuario`
+
+Usuarios de la aplicación con su rol (RF001, RF002)
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador del usuario |
+| `username` | character varying(50) | No | UQ |  | Nombre de inicio de sesión, único |
+| `nombre_completo` | character varying(120) | No |  |  | Nombre completo del usuario |
+| `password_hash` | character varying(255) | No |  |  | Hash Argon2 de la contraseña (Password4j); nunca la contraseña en claro |
+| `rol` | character varying(20) | No |  |  | Rol RBAC: ADMIN, DEVELOPER o AUDITOR (RN08) |
+| `activo` | integer | No |  | 1 | 1 = activo, 0 = deshabilitado |
+| `creado_en` | character varying(19) | No |  |  | Fecha y hora de creación (yyyy-MM-dd HH:mm:ss) |
+| `ultimo_acceso` | character varying(19) | Sí |  |  | Fecha y hora del último inicio de sesión |
+
+Restricciones: `CHECK (((rol)::text = ANY ((ARRAY['ADMIN'::character varying, 'DEVELOPER'::character varying, 'AUDITOR'::character varying])::text[])))`
+
+Índices: `usuario_pkey (id)`; `usuario_username_key (username)`
+
+#### Vistas
+
+| Vista | Descripción |
+|---|---|
+| `v_indicadores_calidad` | Indicadores de los objetivos medibles: huérfanos (meta 0) y filas por minuto |
+| `v_uso_diario` | Utilización del producto por día: ejecuciones, Dry Run, definitivas, errores, filas y usuarios activos |
+| `v_uso_por_usuario` | Utilización del producto por usuario y rol |
+
+### Diagrama entidad-relación
+
+```mermaid
+erDiagram
+    ejecucion {
+        integer id PK
+        varchar usuario
+        varchar modo
+        varchar estado
+        varchar motor_origen
+        varchar origen
+        varchar motor_destino
+        varchar destino
+        varchar perfil
+        integer tablas
+        bigint filas
+        integer columnas_enmascaradas
+        bigint huerfanos
+        bigint duracion_ms
+        bigint filas_por_minuto
+        varchar inicio
+        varchar fin
+        varchar mensaje
+    }
+    ejecucion_detalle {
+        integer id PK
+        integer ejecucion_id FK
+        varchar tabla
+        bigint filas
+        text columnas
+        varchar estado
+        bigint duracion_ms
+    }
+    ejecucion_log {
+        integer id PK
+        integer ejecucion_id FK
+        varchar linea
+    }
+    perfil {
+        integer id PK
+        varchar codigo UK
+        varchar nombre
+        varchar descripcion
+    }
+    perfil_regla {
+        integer id PK
+        integer perfil_id FK
+        varchar patron
+        varchar tecnica
+        integer prioridad
+    }
+    usuario {
+        integer id PK
+        varchar username UK
+        varchar nombre_completo
+        varchar password_hash
+        varchar rol
+        integer activo
+        varchar creado_en
+        varchar ultimo_acceso
+    }
+    ejecucion ||--o{ ejecucion_detalle : "ejecucion_id"
+    ejecucion ||--o{ ejecucion_log : "ejecucion_id"
+    perfil ||--o{ perfil_regla : "perfil_id"
+    usuario ||..o{ ejecucion : "username = usuario"
+```
+
+### Diagrama de clases
+
+Generado a partir del código fuente (52 clases). Un diagrama por paquete:
+
+<details><summary><b>model</b> (19 clases)</summary>
+
+```mermaid
+classDiagram
+    class ColumnInfo {
+        -String name
+        -int jdbcType
+        -String typeName
+        -int size
+        -int decimalDigits
+        -boolean nullable
+        -boolean primaryKey
+        -boolean unique
+        -boolean autoIncrement
+        -String referencesTable
+        -String referencesColumn
+        -boolean referencedByOthers
+        +isForeignKey() boolean
+        +isKeyColumn() boolean
+        +isNumeric() boolean
+        +isIntegral() boolean
+        +isTemporal() boolean
+        +isText() boolean
+        +isBinary() boolean
+        +getTypeLabel() String
+        +getName() String
+        +setName(String) void
+        +getJdbcType() int
+        +setJdbcType(int) void
+        +getTypeName() String
+        +...(19 más)
+    }
+    class ConnectionProfile {
+        -Kind kind
+        -DbEngine engine
+        -String host
+        -int port
+        -String database
+        -String schema
+        -String user
+        -transientString password
+        -String extraParams
+        -Path sqliteFile
+        -String originalFileName
+        +sqlite(Kind, Path, String)$ ConnectionProfile
+        +toJdbcUrl() String
+        -appendExtra(StringBuilder, char) void
+        +describe() String
+        +identity() String
+        +getKind() Kind
+        +setKind(Kind) void
+        +getEngine() DbEngine
+        +setEngine(DbEngine) void
+        +getHost() String
+        +setHost(String) void
+        +getPort() int
+        +setPort(int) void
+        +getDatabase() String
+        +...(14 más)
+    }
+    class DataRow {
+        -List~String~ columns
+        -Object[] values
+        +copy() DataRow
+        +getColumns() List~String~
+        +get(int) Object
+        +set(int, Object) void
+        +getValues() Object[]
+        +size() int
+    }
+    class DbEngine {
+        <<enum>>
+        -String label
+        -int defaultPort
+        +getLabel() String
+        +getDefaultPort() int
+        +getName() String
+        +fromJdbcUrl(String)$ DbEngine
+        +quote(String) String
+        +randomFunction() String
+        +columnType(ColumnInfo) String
+    }
+    class ExecutionDetail {
+        -String table
+        -long rows
+        -String columns
+        -String status
+        -long millis
+        +getTable() String
+        +setTable(String) void
+        +getRows() long
+        +setRows(long) void
+        +getColumns() String
+        +setColumns(String) void
+        +getStatus() String
+        +setStatus(String) void
+        +getMillis() long
+        +setMillis(long) void
+    }
+    class ExecutionRecord {
+        -int id
+        -String username
+        -String mode
+        -String status
+        -String sourceEngine
+        -String source
+        -String destinationEngine
+        -String destination
+        -String profile
+        -int tables
+        -long rows
+        -int maskedColumns
+        -long orphans
+        -long durationMillis
+        -long rowsPerMinute
+        -String startedAt
+        -String finishedAt
+        -String message
+        -List~ExecutionDetail~ details
+        -List~String~ logLines
+        +isDryRun() boolean
+        +getModeLabel() String
+        +getId() int
+        +setId(int) void
+        +getUsername() String
+        +...(37 más)
+    }
+    class ForeignKeyInfo {
+        <<record>>
+        +getTable() String
+        +getColumn() String
+        +getRefTable() String
+        +getRefColumn() String
+        +getLabel() String
+    }
+    class JobResult {
+        -String jobId
+        -String username
+        -String sourceDescription
+        -String destinationDescription
+        -volatileState state
+        -volatileString currentTable
+        -volatilelong rowsDone
+        -volatilelong rowsTotal
+        -volatileString errorMessage
+        -volatilelong startedAtMillis
+        -volatilelong finishedAtMillis
+        -volatilePath outputFile
+        -volatileInteger executionId
+        -Map~String,TableResult~ tableResults
+        -List~OrphanCheck~ orphanChecks
+        -List~String~ logLines
+        +log(String, String) void
+        +getProgressPercent() int
+        +getDurationMillis() long
+        +getRowsPerMinute() long
+        +getTotalOrphans() long
+        +getMaskedColumnCount() int
+        +isFinished() boolean
+        +addRows(long) void
+        +getJobId() String
+        +...(26 más)
+    }
+    class MaskingJobConfig {
+        -ConnectionProfile source
+        -ConnectionProfile destination
+        -SchemaInfo schema
+        -List~String~ tables
+        -Map~String,Rule~ rules
+        -boolean createTables
+        -boolean truncateTables
+        -int batchSize
+        -int dryRunLimit
+        -String username
+        -String profileName
+        +techniqueFor(String, String) Technique
+        +getSource() ConnectionProfile
+        +setSource(ConnectionProfile) void
+        +getDestination() ConnectionProfile
+        +setDestination(ConnectionProfile) void
+        +getSchema() SchemaInfo
+        +setSchema(SchemaInfo) void
+        +getTables() List~String~
+        +setTables(List~String~) void
+        +getRules() Map~String,Rule~
+        +setRules(Map~String, Rule~) void
+        +isCreateTables() boolean
+        +setCreateTables(boolean) void
+        +isTruncateTables() boolean
+        +...(9 más)
+    }
+    class MaskingProfile {
+        -int id
+        -String code
+        -String name
+        -String description
+        -List~ProfileRule~ rules
+        +rule(String, Technique) MaskingProfile
+        +match(String) ProfileRule
+        +getId() int
+        +setId(int) void
+        +getCode() String
+        +setCode(String) void
+        +getName() String
+        +setName(String) void
+        +getDescription() String
+        +setDescription(String) void
+        +getRules() List~ProfileRule~
+    }
+    class OrphanCheck {
+        <<record>>
+        +getForeignKey() String
+        +getOrphans() long
+        +isOk() boolean
+    }
+    class RoleEnum {
+        <<enum>>
+        -String label
+        -String description
+        +getLabel() String
+        +getDescription() String
+        +getName() String
+    }
+    class RowPreview {
+        -String table
+        -List~String~ columns
+        -List~String~ techniques
+        -List~List~ originalRows
+        -List~List~ maskedRows
+        -List~String~ notes
+        -long totalRows
+        +addRow(List~String~, List~String~) void
+        +isChanged(int, int) boolean
+        +getChangedMatrix() List~List~
+        +getTable() String
+        +getColumns() List~String~
+        +getTechniques() List~String~
+        +getOriginalRows() List~List~
+        +getMaskedRows() List~List~
+        +getNotes() List~String~
+        +getSampleSize() int
+        +getTotalRows() long
+        +setTotalRows(long) void
+    }
+    class Rule {
+        -String table
+        -String column
+        -Technique technique
+        -Source source
+        -String reason
+        +key(String, String)$ String
+        +getKey() String
+        +getTable() String
+        +setTable(String) void
+        +getColumn() String
+        +setColumn(String) void
+        +getTechnique() Technique
+        +setTechnique(Technique) void
+        +getSource() Source
+        +setSource(Source) void
+        +getReason() String
+        +setReason(String) void
+    }
+    class SchemaInfo {
+        -DbEngine engine
+        -String productName
+        -Map~String,TableInfo~ tables
+        -List~String~ warnings
+        +getTable(String) TableInfo
+        +getAllForeignKeys() List~ForeignKeyInfo~
+        +getTotalRows() long
+        +getEngine() DbEngine
+        +getProductName() String
+        +getTables() Map~String,TableInfo~
+        +getTableList() List~TableInfo~
+        +getWarnings() List~String~
+    }
+    class TableInfo {
+        -String name
+        -List~ColumnInfo~ columns
+        -List~ForeignKeyInfo~ foreignKeys
+        -long rowCount
+        +getColumn(String) ColumnInfo
+        +getPrimaryKeyColumns() List~String~
+        +hasPrimaryKey() boolean
+        +getName() String
+        +getColumns() List~ColumnInfo~
+        +getForeignKeys() List~ForeignKeyInfo~
+        +getRowCount() long
+        +setRowCount(long) void
+    }
+    class TableResult {
+        -String table
+        -long rows
+        -long millis
+        -String status
+        -Map~String,String~ maskedColumns
+        +getColumnsSummary() String
+        +getTable() String
+        +getRows() long
+        +setRows(long) void
+        +getMillis() long
+        +setMillis(long) void
+        +getStatus() String
+        +setStatus(String) void
+        +getMaskedColumns() Map~String,String~
+    }
+    class Technique {
+        <<enum>>
+        -Family family
+        -String label
+        -String description
+        -boolean deterministic
+        +parse(String)$ Technique
+        +getFamily() Family
+        +getLabel() String
+        +getFullLabel() String
+        +getDescription() String
+        +isDeterministic() boolean
+        +isMasking() boolean
+        +getName() String
+    }
+    class User {
+        -int id
+        -String username
+        -String fullName
+        -String passwordHash
+        -RoleEnum role
+        -boolean active
+        -String createdAt
+        -String lastLogin
+        +verifyPassword(String) boolean
+        +hashPassword(String)$ String
+        +getId() int
+        +setId(int) void
+        +getUsername() String
+        +setUsername(String) void
+        +getFullName() String
+        +setFullName(String) void
+        +getPasswordHash() String
+        +setPasswordHash(String) void
+        +getRole() RoleEnum
+        +setRole(RoleEnum) void
+        +isActive() boolean
+        +setActive(boolean) void
+        +getCreatedAt() String
+        +setCreatedAt(String) void
+        +getLastLogin() String
+        +...(3 más)
+    }
+    ConnectionProfile --> DbEngine
+    ExecutionRecord --> ExecutionDetail
+    JobResult --> OrphanCheck
+    JobResult --> TableResult
+    MaskingJobConfig --> ConnectionProfile
+    MaskingJobConfig --> Rule
+    MaskingJobConfig --> SchemaInfo
+    Rule --> Technique
+    SchemaInfo --> DbEngine
+    SchemaInfo --> TableInfo
+    TableInfo --> ColumnInfo
+    TableInfo --> ForeignKeyInfo
+    User --> RoleEnum
+```
+
+</details>
+
+<details open><summary><b>masking</b> (6 clases)</summary>
+
+```mermaid
+classDiagram
+    class DeterministicHmacMasker {
+        -Technique technique
+        -DeterministicHashService hash
+        +transform(Object) Object
+        -daysFor(LocalDate) int
+        -shiftDate(Object) Object
+        -factorFor(BigDecimal) BigDecimal
+        -perturbNumber(Object) Object
+    }
+    class FpeFf1Masker {
+        -Technique technique
+        -ColumnInfo column
+        -FormatPreservingService fpe
+        +transform(Object) Object
+        -transformNumber(Number) Object
+        +getColumn() ColumnInfo
+    }
+    class ITransformer {
+        <<interface>>
+        +transform(Object) Object
+    }
+    class ShufflingMasker {
+        -List~Object~ pool
+        -Random random
+        -int next
+        +transform(Object) Object
+    }
+    class SubstitutionMasker {
+        -Technique technique
+        -ColumnInfo column
+        -DeterministicHashService hash
+        -FakeDataGeneratorService faker
+        +transform(Object) Object
+    }
+    class TransformerFactory {
+        -DeterministicHashService hash
+        -FormatPreservingService fpe
+        -FakeDataGeneratorService faker
+        +create(Technique, ColumnInfo, Supplier~List~) ITransformer
+        +create(Technique, ColumnInfo) ITransformer
+        +getHashService() DeterministicHashService
+        +getFormatPreservingService() FormatPreservingService
+    }
+    ITransformer <|.. DeterministicHmacMasker
+    ITransformer <|.. FpeFf1Masker
+    ITransformer <|.. ShufflingMasker
+    ITransformer <|.. SubstitutionMasker
+```
+
+</details>
+
+<details><summary><b>service</b> (8 clases)</summary>
+
+```mermaid
+classDiagram
+    class DemoDatabaseBuilder {
+        -Faker faker
+        -Random random
+        +generate() Dataset
+        -put(Dataset, String, List~Object[]~, String...)$ void
+        -uniqueDni(Set~String~) String
+        -uniqueEmail(Set~String~, String, String) String
+        -phone() String
+        -address() String
+        -digits(int) String
+        -card(String) String
+        -money(int, int) BigDecimal
+        -date(int, int) String
+        +createSqlite(Path)$ void
+        +writeSqlScript(DbEngine, Path)$ void
+        -literal(Object)$ String
+        +main(String[])$ void
+    }
+    class DeterministicHashService {
+        -byte[] key
+        -ThreadLocal~Mac~ mac
+        +hmac(String, String) byte[]
+        +seed(String, String) long
+        +intInRange(String, String, int, int) int
+        +hex(String, String, int) String
+        +deriveKey(String, int) byte[]
+    }
+    class FakeDataGeneratorService {
+        -ThreadLocal~SeededFaker~ fakers
+        -faker(long) Faker
+        +firstName(long) String
+        +lastName(long) String
+        +fullName(long) String
+        +address(long) String
+        +city(long) String
+        +company(long) String
+        +sentence(long) String
+        +email(long, String, int) String
+    }
+    class FormatPreservingService {
+        -DeterministicHashService hashService
+        -byte[] ff1Key
+        +maskDni(String) String
+        +dniCheckCharacter(String, boolean)$ char
+        +maskCard(String) String
+        +luhnCheckDigit(String)$ char
+        +isValidLuhn(String)$ boolean
+        +maskDigits(String) String
+        +maskNumericDigits(String, String) String
+        +encryptDigits(String, String, boolean) String
+        -ff1(String, String) String
+        -hmacDigits(String, String, boolean) String
+        -reinsertDigits(String, String)$ String
+    }
+    class JobManager {
+        -MaskingEngine engine
+        -AuditExecutionLogDAO auditDao
+        -Path tempDir
+        -ExecutorService workers
+        -ScheduledExecutorService janitor
+        -Map~String,JobResult~ jobs
+        +submit(MaskingJobConfig) JobResult
+        -run(MaskingJobConfig, JobResult) void
+        -saveHistory(MaskingJobConfig, JobResult) void
+        +recordDryRun(MaskingJobConfig, int, long, int, long, String) void
+        +get(String) JobResult
+        -format(long)$ String
+        +deleteQuietly(Path)$ void
+        +shutdown() void
+    }
+    class MaskingEngine {
+        -TransformerFactory transformerFactory
+        +executePipeline(MaskingJobConfig, JobResult) void
+        -prepareDestination(MaskingJobConfig, SchemaInfo, List~String~, DestinationDatabaseWriterDAO, JobResult) void
+        -processTable(MaskingJobConfig, TableInfo, SourceDatabaseReaderDAO, DestinationDatabaseWriterDAO, JobResult) void
+        -verifyReferentialIntegrity(SchemaInfo, List~String~, DestinationDatabaseWriterDAO, JobResult) void
+        +executeDryRun(MaskingJobConfig) List~RowPreview~
+        -format(DataRow)$ List~String~
+        +display(Object)$ String
+    }
+    class MaskingProfiles {
+        +defaults()$ List~MaskingProfile~
+    }
+    class SchemaInspectorService {
+        -d(String, Technique, String)$ Detection
+        +inspect(Connection, DbEngine) SchemaInfo
+        -safeString(ResultSet, String)$ String
+        -readUniqueColumns(DatabaseMetaData, String, String, TableInfo)$ void
+        -normalizeType(ColumnInfo, DbEngine)$ void
+        +normalizeName(String)$ String
+        +suggestRules(SchemaInfo, SourceDatabaseReaderDAO, MaskingProfile) Map~String,Rule~
+        -nameLooksLikeIdentityDocument(String)$ boolean
+        -adjustForColumn(Technique, ColumnInfo)$ Technique
+        +isCompatible(Technique, ColumnInfo)$ boolean
+        -detectByValues(TableInfo, ColumnInfo, SourceDatabaseReaderDAO) Rule
+        +validate(SchemaInfo, Map~String, Rule~) ValidationResult
+        +topologicalOrder(SchemaInfo, List~String~)$ List~String~
+    }
+    FormatPreservingService --> DeterministicHashService
+    JobManager --> MaskingEngine
+```
+
+</details>
+
+<details><summary><b>dao</b> (7 clases)</summary>
+
+```mermaid
+classDiagram
+    class AppDatabase {
+        -HikariDataSource dataSource
+        -DbEngine engine
+        +getConnection() Connection
+        +getEngine() DbEngine
+        +now()$ String
+        +initSchema() void
+        +close() void
+    }
+    class AuditExecutionLogDAO {
+        -AppDatabase db
+        +insert(ExecutionRecord) int
+        -truncate(String, int)$ String
+        -map(ResultSet)$ ExecutionRecord
+        +search(String, String, String, int) List~ExecutionRecord~
+        +findById(int) ExecutionRecord
+        +totals() long[]
+    }
+    class ConnectionManager {
+        +openSource(ConnectionProfile)$ Connection
+        +openDestination(ConnectionProfile)$ Connection
+        +test(ConnectionProfile)$ String
+        -credentials(ConnectionProfile)$ Properties
+        +closeQuietly(AutoCloseable)$ void
+    }
+    class DestinationDatabaseWriterDAO {
+        -Connection conn
+        -DbEngine engine
+        +tableExists(String) boolean
+        +createTable(TableInfo, Set~String~) void
+        +truncate(List~String~) void
+        +columnTypes(String) Map~String,Integer~
+        +inserter(String, List~String~) BatchInserter
+        +countOrphans(ForeignKeyInfo) long
+        +setForeignKeyChecks(boolean) void
+        +rollbackQuietly() void
+    }
+    class MaskingProfileDAO {
+        -AppDatabase db
+        +seed(List~MaskingProfile~) void
+        +findAll() List~MaskingProfile~
+        +findByCode(String) MaskingProfile
+    }
+    class SourceDatabaseReaderDAO {
+        -Connection conn
+        -DbEngine engine
+        +countRows(String) long
+        -selectList(List~String~) String
+        +streamRows(String, List~String~, int, RowHandler) void
+        +sampleRows(String, List~String~, int) List~Object[]~
+        +sampleColumnValues(String, String, int) List~String~
+        +readColumnValues(String, String) List~Object~
+    }
+    class UserAccountDAO {
+        -AppDatabase db
+        -map(ResultSet)$ User
+        +findByUsername(String) User
+        +findById(int) User
+        +findAll() List~User~
+        +count() int
+        +create(String, String, String, RoleEnum) void
+        +updatePassword(int, String) void
+        +updateRoleAndStatus(int, RoleEnum, boolean) void
+        +touchLastLogin(int) void
+        +countActiveAdmins() int
+    }
+    AuditExecutionLogDAO --> AppDatabase
+    MaskingProfileDAO --> AppDatabase
+    UserAccountDAO --> AppDatabase
+```
+
+</details>
+
+<details><summary><b>web</b> (11 clases)</summary>
+
+```mermaid
+classDiagram
+    class AppContext {
+        -volatileAppContext instance$
+        -AppConfig config
+        -AppDatabase database
+        -UserAccountDAO userDao
+        -AuditExecutionLogDAO auditDao
+        -MaskingProfileDAO profileDao
+        -SchemaInspectorService schemaInspector
+        -MaskingEngine maskingEngine
+        -JobManager jobManager
+        -seedUsers() void
+        +init()$ AppContext
+        +get()$ AppContext
+        +shutdown()$ void
+        +getConfig() AppConfig
+        +getUserDao() UserAccountDAO
+        +getAuditDao() AuditExecutionLogDAO
+        +getProfileDao() MaskingProfileDAO
+        +getSchemaInspector() SchemaInspectorService
+        +getMaskingEngine() MaskingEngine
+        +getJobManager() JobManager
+    }
+    class AppContextListener {
+        +contextInitialized(ServletContextEvent) void
+        +contextDestroyed(ServletContextEvent) void
+        +sessionDestroyed(HttpSessionEvent) void
+    }
+    class AuthServlet {
+        -Map~String,Attempts~ attempts
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -login(HttpServletRequest, HttpServletResponse) void
+        -logout(HttpServletRequest, HttpServletResponse) void
+    }
+    class ConnectionServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -useDemo(HttpServletRequest, HttpServletResponse) void
+        -upload(HttpServletRequest, HttpServletResponse) void
+        -validateSqlite(Path)$ String
+        -server(HttpServletRequest, HttpServletResponse, boolean) void
+        -setSource(HttpServletRequest, ConnectionProfile)$ void
+        -clearSource(HttpSession)$ void
+        -fail(HttpServletRequest, HttpServletResponse, String)$ void
+    }
+    class DashboardServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+    }
+    class MaskingJobServlet {
+        -Gson gson
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -prepare(HttpServletRequest, HttpServletResponse) MaskingJobConfig
+        -dryRun(HttpServletRequest, HttpServletResponse) void
+        -execute(HttpServletRequest, HttpServletResponse) void
+        -fail(HttpServletRequest, HttpServletResponse, String)$ void
+        -ownJob(HttpServletRequest) JobResult
+        -showJob(HttpServletRequest, HttpServletResponse) void
+        -jobStatus(HttpServletRequest, HttpServletResponse) void
+        -download(HttpServletRequest, HttpServletResponse) void
+    }
+    class ReportServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        -list(HttpServletRequest, HttpServletResponse) void
+        -detail(HttpServletRequest, HttpServletResponse) void
+        -csvWriter(HttpServletResponse, String)$ PrintWriter
+        -row(PrintWriter, Object...)$ void
+        -executionCsv(HttpServletRequest, HttpServletResponse) void
+        -historyCsv(HttpServletRequest, HttpServletResponse) void
+    }
+    class SchemaServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        -inspect(HttpSession, ConnectionProfile, MaskingProfile) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -save(HttpServletRequest, HttpSession, SchemaInfo) boolean
+    }
+    class SecurityFilter {
+        #doFilter(HttpServletRequest, HttpServletResponse, FilterChain) void
+        -isAjax(HttpServletRequest)$ boolean
+        -addSecurityHeaders(HttpServletResponse)$ void
+    }
+    class UserServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -create(HttpServletRequest) void
+        -update(HttpServletRequest) void
+        -reset(HttpServletRequest) void
+        -changeOwnPassword(HttpServletRequest, HttpServletResponse) void
+    }
+    class WebUtil {
+        +currentUser(HttpServletRequest)$ User
+        +username(HttpServletRequest)$ String
+        +flash(HttpServletRequest, String, String)$ void
+        -takeFlash(HttpServletRequest)$ List~Flash~
+        +csrfToken(HttpSession)$ String
+        +validCsrf(HttpServletRequest)$ boolean
+        +render(HttpServletRequest, HttpServletResponse, String, String)$ void
+        +redirect(HttpServletRequest, HttpServletResponse, String)$ void
+        +param(HttpServletRequest, String)$ String
+        +intParam(HttpServletRequest, String, int)$ int
+        +resetWorkspace(HttpSession)$ void
+    }
+```
+
+</details>
+
+<details><summary><b>config</b> (1 clases)</summary>
+
+```mermaid
+classDiagram
+    class AppConfig {
+        -volatileAppConfig instance$
+        -String masterSalt
+        -boolean saltFromEnvironment
+        -String appDbUrl
+        -String appDbUser
+        -String appDbPassword
+        -Path dataDir
+        -Path tempDir
+        -String adminPassword
+        -boolean seedDemoUsers
+        -long maxUploadBytes
+        +get()$ AppConfig
+        -env(String, String)$ String
+        +getMasterSalt() String
+        +isSaltFromEnvironment() boolean
+        +getAppDbUrl() String
+        +getAppDbUser() String
+        +getAppDbPassword() String
+        +getDataDir() Path
+        +getTempDir() Path
+        +getAdminPassword() String
+        +isDefaultAdminPassword() boolean
+        +isSeedDemoUsers() boolean
+        +getMaxUploadBytes() long
+        +getDemoDatabasePath() Path
+    }
+```
+
+</details>
+
+### Diagrama de componentes
+
+![Diagrama de componentes](docs/diagramas/svg/componentes.svg)
+
+### Diagrama de despliegue
+
+![Diagrama de despliegue en Railway](docs/diagramas/svg/despliegue.svg)
+
+Otros diagramas UML (casos de uso, secuencia, actividad, paquetes): [`docs/diagramas/svg`](docs/diagramas/svg).
+
 <!-- DOCS-AUTO:FIN -->
