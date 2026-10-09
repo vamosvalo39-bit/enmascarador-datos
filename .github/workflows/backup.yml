@@ -1,0 +1,199 @@
+# ==================================================================
+# backup.yml — Estrategia de copias de seguridad de la BD interna
+# ------------------------------------------------------------------
+#  Estrategia (3 niveles):
+#   1. Azure PostgreSQL Flexible: backups automáticos con restauración a un punto en el tiempo
+#      (PITR), retención de 7 días (definida en infra/main.tf).
+#   2. Este workflow: backup lógico completo con pg_dump todos los días a las 03:00 hora de Perú,
+#      con rotación tipo abuelo-padre-hijo (GFS) en los artifacts de GitHub:
+#        diario  -> se conserva 7 días
+#        semanal -> (domingos) 35 días
+#        mensual -> (día 1) 90 días
+#   3. Verificación: cada backup se restaura en un PostgreSQL temporal y se comparan las filas por tabla.
+#      ("un backup que no se ha probado restaurar no es un backup")
+#
+#  Sin secretos de Azure se ejecuta en modo DEMO sobre una BD temporal con el esquema de Liquibase
+#  y datos de demostración, para que la estrategia y el reporte siempre se puedan comprobar.
+#  Secretos: AZURE_CREDENTIALS, DB_ADMIN_USER, DB_ADMIN_PASSWORD, BACKUP_ENCRYPTION_KEY (opcional)
+# ==================================================================
+name: Backup de la base de datos
+
+on:
+  schedule:
+    - cron: '0 8 * * *' # 08:00 UTC = 03:00 en Perú
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: 'Tipo de backup (automático = según la fecha)'
+        type: choice
+        options: [automatico, diario, semanal, mensual]
+        default: automatico
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-bd
+  cancel-in-progress: false
+
+env:
+  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
+  BACKUP_DIR: backups
+
+jobs:
+  backup:
+    name: pg_dump + verificación de restauración
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      # Origen en modo demo y destino de la prueba de restauración
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      DB_ADMIN_USER: ${{ secrets.DB_ADMIN_USER }}
+      DB_ADMIN_PASSWORD: ${{ secrets.DB_ADMIN_PASSWORD }}
+      BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Modo y tipo de backup
+        id: modo
+        run: |
+          if [ -n "$AZURE_CREDENTIALS" ] && [ -n "$DB_ADMIN_USER" ] && [ -n "$DB_ADMIN_PASSWORD" ]; then
+            echo "modo=azure" >> "$GITHUB_OUTPUT"
+          else
+            echo "modo=demo" >> "$GITHUB_OUTPUT"
+            echo "::notice::Sin secretos de Azure: backup en modo demo sobre una BD temporal."
+          fi
+          TIPO="${{ inputs.tipo }}"
+          if [ -z "$TIPO" ] || [ "$TIPO" = "automatico" ]; then
+            if [ "$(date -u +%d)" = "01" ]; then TIPO=mensual
+            elif [ "$(date -u +%u)" = "7" ]; then TIPO=semanal
+            else TIPO=diario; fi
+          fi
+          case "$TIPO" in mensual) DIAS=90 ;; semanal) DIAS=35 ;; *) DIAS=7 ;; esac
+          echo "tipo=$TIPO" >> "$GITHUB_OUTPUT"
+          echo "retencion=$DIAS" >> "$GITHUB_OUTPUT"
+          echo "fecha=$(date -u +%Y%m%d_%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: Preparar BD de demostración
+        if: steps.modo.outputs.modo == 'demo'
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -X -q -v ON_ERROR_STOP=1 -d postgres -c "CREATE DATABASE enmascarador_app"
+          # Los changesets de Liquibase en formato SQL también son SQL válido para psql
+          for f in liquibase/changelog/sql/*.sql; do
+            psql -X -q -v ON_ERROR_STOP=1 -d enmascarador_app -f "$f"
+          done
+          psql -X -q -v ON_ERROR_STOP=1 -d enmascarador_app -f scripts/backup/datos_demo.sql
+
+      - uses: azure/login@v2
+        if: steps.modo.outputs.modo == 'azure'
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Abrir firewall para el runner
+        if: steps.modo.outputs.modo == 'azure'
+        run: bash scripts/ci/pg-firewall.sh abrir
+
+      - name: Backup (scripts/backup/backup.sh)
+        id: backup
+        env:
+          BACKUP_TIPO: ${{ steps.modo.outputs.tipo }}
+          PGDATABASE: enmascarador_app
+        run: |
+          if [ "${{ steps.modo.outputs.modo }}" = "azure" ]; then
+            export PGHOST="${PREFIJO}-pg.postgres.database.azure.com" PGUSER="$DB_ADMIN_USER" \
+                   PGPASSWORD="$DB_ADMIN_PASSWORD" PGSSLMODE=require
+          else
+            export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres
+          fi
+          bash scripts/backup/backup.sh
+
+      - name: Cerrar firewall
+        if: always() && steps.modo.outputs.modo == 'azure'
+        run: bash scripts/ci/pg-firewall.sh cerrar
+
+      - name: Verificar restaurando en BD temporal
+        id: verificar
+        env:
+          PGHOST: localhost
+          PGUSER: postgres
+          PGPASSWORD: postgres
+          PGDATABASE: verificacion_restore
+        run: |
+          psql -X -q -d postgres -c "CREATE DATABASE verificacion_restore"
+          bash scripts/backup/restore.sh "${{ steps.backup.outputs.archivo }}" "$BACKUP_DIR/conteo.txt" | tee "$BACKUP_DIR/verificacion.txt"
+
+      - name: Reporte del backup
+        if: always()
+        run: |
+          REPORTE="$BACKUP_DIR/reporte-backup.md"
+          mkdir -p "$BACKUP_DIR"
+          {
+            echo "## 🗄️ Reporte de backup — BD interna del Enmascarador"
+            echo ""
+            echo "| Campo | Valor |"
+            echo "|---|---|"
+            echo "| Estado | ${{ job.status }} |"
+            echo "| Modo | ${{ steps.modo.outputs.modo }} |"
+            echo "| Tipo (GFS) | ${{ steps.modo.outputs.tipo }} · retención ${{ steps.modo.outputs.retencion }} días |"
+            echo "| Disparador | ${{ github.event_name }} |"
+            echo "| Fecha | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
+            echo "| Archivo | \`${{ steps.backup.outputs.nombre }}\` |"
+            echo "| Formato | pg_dump custom, compresión 9$( [ -n "$BACKUP_ENCRYPTION_KEY" ] && echo ', cifrado GPG AES-256' ) |"
+            echo "| Tamaño | ${{ steps.backup.outputs.tamano }} (${{ steps.backup.outputs.bytes }} bytes) |"
+            echo "| Duración | ${{ steps.backup.outputs.duracion }} s |"
+            echo "| Tablas / filas | ${{ steps.backup.outputs.tablas }} / ${{ steps.backup.outputs.filas }} |"
+            echo "| SHA-256 | \`${{ steps.backup.outputs.sha256 }}\` |"
+            echo "| Verificación de restauración | ${{ steps.verificar.outcome == 'success' && '✅ correcta' || '❌ fallida' }} |"
+            echo ""
+            if [ -f "$BACKUP_DIR/verificacion.txt" ]; then
+              echo "### Filas por tabla (origen vs restaurado)"
+              echo '```'
+              grep -E '^(OK|FALLA)' "$BACKUP_DIR/verificacion.txt"
+              echo '```'
+            fi
+            echo ""
+            echo "### Estrategia"
+            echo "- **Nivel 1:** backups automáticos de Azure PostgreSQL con PITR (7 días)."
+            echo "- **Nivel 2:** pg_dump diario con rotación GFS: diario 7 días, semanal 35 días, mensual 90 días."
+            echo "- **Nivel 3:** cada copia se restaura y se verifica automáticamente."
+            echo "- **RPO:** 24 h con pg_dump (minutos con PITR) · **RTO:** < 15 min (\`scripts/backup/restore.sh\`)."
+          } > "$REPORTE"
+          cat "$REPORTE" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Guardar backup (artifact)
+        if: steps.verificar.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backup-${{ steps.modo.outputs.tipo }}-${{ steps.modo.outputs.fecha }}
+          path: |
+            ${{ env.BACKUP_DIR }}/*.dump*
+            ${{ env.BACKUP_DIR }}/conteo.txt
+            ${{ env.BACKUP_DIR }}/reporte-backup.md
+          retention-days: ${{ fromJSON(steps.modo.outputs.retencion) }}
+          compression-level: 0
+
+      - name: Guardar reporte (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-backup-${{ steps.modo.outputs.fecha }}
+          path: ${{ env.BACKUP_DIR }}/reporte-backup.md
+          if-no-files-found: ignore
