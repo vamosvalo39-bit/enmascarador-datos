@@ -1,115 +1,95 @@
-# Infraestructura del Enmascarador de Datos en Azure
-#   - App Service Linux con Tomcat 10.1 / Java 17 (se despliega el WAR)
-#   - Azure Database for PostgreSQL Flexible Server (BD interna: usuarios, perfiles e historial)
-# El estado se guarda en una cuenta de almacenamiento (backend azurerm) que crea el workflow infra.yml.
+# Infraestructura del Enmascarador de Datos en Railway
+#   - Proyecto con el entorno "production"
+#   - Servicio web (se despliega con el Dockerfile mediante `railway up` desde release.yml)
+#   - PostgreSQL 16 con volumen persistente (BD interna: usuarios, perfiles e historial)
+#   - Dominio público para la app y proxy TCP para que GitHub Actions llegue a la BD (Liquibase y backups)
+# El token se toma de la variable de entorno RAILWAY_TOKEN. El estado lo guarda cifrado el workflow infra.yml.
 
 terraform {
   required_version = ">= 1.7.0"
 
   required_providers {
-    azurerm = {
-      source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+    railway = {
+      source  = "terraform-community-providers/railway"
+      version = "~> 0.6"
     }
   }
-
-  backend "azurerm" {}
 }
 
-provider "azurerm" {
-  features {}
-  subscription_id = var.subscription_id
-}
+provider "railway" {}
 
 locals {
-  tags = {
-    proyecto = "enmascarador-datos"
-    curso    = "base-de-datos-ii"
-    equipo   = "group-9"
-  }
+  environment_id = railway_project.proyecto.default_environment.id
+  # Red privada de Railway: cada servicio es accesible como <nombre>.railway.internal
+  db_host_privado = "${railway_service.postgres.name}.railway.internal"
 }
 
-resource "azurerm_resource_group" "rg" {
-  name     = "${var.prefijo}-rg"
-  location = var.location
-  tags     = local.tags
+resource "railway_project" "proyecto" {
+  name           = var.proyecto
+  description    = "Enmascarador de Datos en BD - Base de Datos II - UPT (grupo 9)"
+  private        = true
+  has_pr_deploys = false
+
+  default_environment = {
+    name = "production"
+  }
 }
 
 # ---------- Base de datos interna ----------
-resource "azurerm_postgresql_flexible_server" "pg" {
-  name                          = "${var.prefijo}-pg"
-  resource_group_name           = azurerm_resource_group.rg.name
-  location                      = azurerm_resource_group.rg.location
-  version                       = "16"
-  administrator_login           = var.db_admin_user
-  administrator_password        = var.db_admin_password
-  sku_name                      = var.db_sku
-  storage_mb                    = 32768
-  backup_retention_days         = 7
-  geo_redundant_backup_enabled  = false
-  public_network_access_enabled = true
-  zone                          = "1"
-  tags                          = local.tags
+resource "railway_service" "postgres" {
+  name         = "postgres"
+  project_id   = railway_project.proyecto.id
+  source_image = var.postgres_image
+
+  volume = {
+    name       = "postgres-data"
+    mount_path = "/var/lib/postgresql/data"
+  }
 }
 
-resource "azurerm_postgresql_flexible_server_database" "app" {
-  name      = "enmascarador_app"
-  server_id = azurerm_postgresql_flexible_server.pg.id
-  charset   = "UTF8"
-  collation = "en_US.utf8"
+resource "railway_variable_collection" "postgres" {
+  environment_id = local.environment_id
+  service_id     = railway_service.postgres.id
+
+  variables = [
+    { name = "POSTGRES_USER", value = var.db_admin_user },
+    { name = "POSTGRES_PASSWORD", value = var.db_admin_password },
+    { name = "POSTGRES_DB", value = var.db_name },
+    # Subcarpeta: la raíz del volumen contiene lost+found
+    { name = "PGDATA", value = "/var/lib/postgresql/data/pgdata" },
+  ]
 }
 
-# 0.0.0.0 - 0.0.0.0 permite solo el tráfico de servicios de Azure (App Service).
-# Los workflows de Liquibase y backup abren temporalmente la IP del runner y la cierran al terminar.
-resource "azurerm_postgresql_flexible_server_firewall_rule" "azure" {
-  name             = "AllowAzureServices"
-  server_id        = azurerm_postgresql_flexible_server.pg.id
-  start_ip_address = "0.0.0.0"
-  end_ip_address   = "0.0.0.0"
+# Acceso público por TCP (con SSL) solo para los workflows de Liquibase y backup
+resource "railway_tcp_proxy" "postgres" {
+  application_port = 5432
+  environment_id   = local.environment_id
+  service_id       = railway_service.postgres.id
 }
 
 # ---------- Aplicación web ----------
-resource "azurerm_service_plan" "plan" {
-  name                = "${var.prefijo}-plan"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
-  os_type             = "Linux"
-  sku_name            = var.app_sku
-  tags                = local.tags
+resource "railway_service" "app" {
+  name       = "enmascarador-web"
+  project_id = railway_project.proyecto.id
 }
 
-resource "azurerm_linux_web_app" "app" {
-  name                = "${var.prefijo}-web"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = azurerm_resource_group.rg.location
-  service_plan_id     = azurerm_service_plan.plan.id
-  https_only          = true
-  tags                = local.tags
+resource "railway_variable_collection" "app" {
+  environment_id = local.environment_id
+  service_id     = railway_service.app.id
 
-  site_config {
-    always_on         = var.app_sku != "F1"
-    health_check_path = "/health"
-    # Azure exige este valor cuando se define health_check_path
-    health_check_eviction_time_in_min = 5
-    ftps_state                        = "Disabled"
-    minimum_tls_version               = "1.2"
+  variables = [
+    { name = "APP_DB_URL", value = "jdbc:postgresql://${local.db_host_privado}:5432/${var.db_name}" },
+    { name = "APP_DB_USER", value = var.db_admin_user },
+    { name = "APP_DB_PASSWORD", value = var.db_admin_password },
+    { name = "MASKING_MASTER_SALT", value = var.masking_master_salt },
+    { name = "ADMIN_PASSWORD", value = var.admin_password },
+    { name = "SEED_DEMO_USERS", value = "true" },
+    { name = "DATA_DIR", value = "/data" },
+  ]
+}
 
-    application_stack {
-      java_server         = "TOMCAT"
-      java_server_version = "10.1"
-      java_version        = "17"
-    }
-  }
-
-  app_settings = {
-    APP_DB_URL          = "jdbc:postgresql://${azurerm_postgresql_flexible_server.pg.fqdn}:5432/${azurerm_postgresql_flexible_server_database.app.name}?sslmode=require"
-    APP_DB_USER         = var.db_admin_user
-    APP_DB_PASSWORD     = var.db_admin_password
-    MASKING_MASTER_SALT = var.masking_master_salt
-    ADMIN_PASSWORD      = var.admin_password
-    SEED_DEMO_USERS     = "true"
-    DATA_DIR            = "/home/data"
-    # Conserva /home entre reinicios (BD demo y logs)
-    WEBSITES_ENABLE_APP_SERVICE_STORAGE = "true"
-  }
+resource "railway_service_domain" "app" {
+  subdomain      = var.subdominio
+  environment_id = local.environment_id
+  service_id     = railway_service.app.id
 }

@@ -1,65 +1,55 @@
-variable "subscription_id" {
+variable "proyecto" {
   type        = string
-  description = "Id de la suscripción de Azure"
-}
-
-variable "prefijo" {
-  type        = string
-  description = "Prefijo de todos los recursos. El App Service y el servidor PostgreSQL deben tener nombre único en Azure"
+  description = "Nombre del proyecto en Railway"
   default     = "enmascarador-g9"
 
   validation {
-    condition     = can(regex("^[a-z0-9-]{3,40}$", var.prefijo))
-    error_message = "El prefijo solo admite minúsculas, números y guiones (3 a 40 caracteres)."
+    condition     = can(regex("^[a-z0-9-]{3,40}$", var.proyecto))
+    error_message = "El nombre solo admite minúsculas, números y guiones (3 a 40 caracteres)."
   }
 }
 
-variable "location" {
+variable "subdominio" {
   type        = string
-  description = "Región de Azure (Azure for Students restringe algunas regiones)"
-  default     = "eastus2"
-}
-
-variable "app_sku" {
-  type        = string
-  description = "Plan del App Service (F1 gratuito, B1 básico)"
-  default     = "B1"
+  description = "Subdominio público de la app: <subdominio>.up.railway.app (debe ser único en Railway)"
+  default     = "enmascarador-g9"
 
   validation {
-    condition     = contains(["F1", "B1", "B2", "S1", "P0v3"], var.app_sku)
-    error_message = "app_sku debe ser F1, B1, B2, S1 o P0v3."
+    condition     = can(regex("^[a-z0-9-]{3,40}$", var.subdominio))
+    error_message = "El subdominio solo admite minúsculas, números y guiones (3 a 40 caracteres)."
   }
 }
 
-variable "db_sku" {
+variable "postgres_image" {
   type        = string
-  description = "SKU del PostgreSQL Flexible Server"
-  default     = "B_Standard_B1ms"
+  description = "Imagen de PostgreSQL (la plantilla oficial de Railway, con SSL)"
+  default     = "ghcr.io/railwayapp-templates/postgres-ssl:16"
+}
 
-  validation {
-    condition     = startswith(var.db_sku, "B_") || startswith(var.db_sku, "GP_")
-    error_message = "db_sku debe ser de la familia Burstable (B_) o General Purpose (GP_)."
-  }
+variable "db_name" {
+  type        = string
+  description = "Nombre de la BD interna"
+  default     = "enmascarador_app"
 }
 
 variable "db_admin_user" {
   type        = string
-  description = "Usuario administrador de PostgreSQL"
+  description = "Usuario de PostgreSQL"
 
   validation {
-    condition     = !contains(["admin", "administrator", "root", "postgres", "azure_superuser"], lower(var.db_admin_user))
-    error_message = "Azure no permite ese nombre de usuario administrador."
+    condition     = can(regex("^[a-z_][a-z0-9_]{2,30}$", var.db_admin_user)) && var.db_admin_user != "postgres"
+    error_message = "Usuario inválido: minúsculas, números y _ (3 a 31 caracteres), distinto de postgres."
   }
 }
 
 variable "db_admin_password" {
   type        = string
-  description = "Contraseña del administrador de PostgreSQL"
+  description = "Contraseña de PostgreSQL"
   sensitive   = true
 
   validation {
-    condition     = length(var.db_admin_password) >= 8
-    error_message = "La contraseña debe tener al menos 8 caracteres."
+    condition     = length(var.db_admin_password) >= 12
+    error_message = "La contraseña debe tener al menos 12 caracteres."
   }
 }
 

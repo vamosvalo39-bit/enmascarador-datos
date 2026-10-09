@@ -1,23 +1,31 @@
-output "resource_group" {
-  value = azurerm_resource_group.rg.name
+output "project_id" {
+  value = railway_project.proyecto.id
 }
 
-output "webapp_name" {
-  value = azurerm_linux_web_app.app.name
+output "environment_id" {
+  value = local.environment_id
 }
 
-output "webapp_url" {
-  value = "https://${azurerm_linux_web_app.app.default_hostname}"
+output "app_service_id" {
+  value = railway_service.app.id
 }
 
-output "postgres_server" {
-  value = azurerm_postgresql_flexible_server.pg.name
+output "app_url" {
+  value = "https://${railway_service_domain.app.domain}"
 }
 
-output "postgres_fqdn" {
-  value = azurerm_postgresql_flexible_server.pg.fqdn
+output "db_host_privado" {
+  value = local.db_host_privado
 }
 
-output "postgres_database" {
-  value = azurerm_postgresql_flexible_server_database.app.name
+output "db_public_host" {
+  value = railway_tcp_proxy.postgres.domain
+}
+
+output "db_public_port" {
+  value = railway_tcp_proxy.postgres.proxy_port
+}
+
+output "db_name" {
+  value = var.db_name
 }

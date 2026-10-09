@@ -1,133 +1,129 @@
 # Pruebas de la infraestructura con `terraform test`.
-# Usan un proveedor simulado (mock_provider): no necesitan credenciales ni crean recursos en Azure.
+# Usan un proveedor simulado (mock_provider): no necesitan token ni crean recursos en Railway.
 
-mock_provider "azurerm" {
-  mock_resource "azurerm_postgresql_flexible_server" {
+mock_provider "railway" {
+  mock_resource "railway_project" {
     defaults = {
-      id   = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/pg"
-      fqdn = "enmascarador-g9-pg.postgres.database.azure.com"
+      id = "11111111-1111-1111-1111-111111111111"
+      default_environment = {
+        id   = "22222222-2222-2222-2222-222222222222"
+        name = "production"
+      }
     }
   }
-  mock_resource "azurerm_service_plan" {
+  mock_resource "railway_service" {
     defaults = {
-      id = "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Web/serverFarms/plan"
+      id = "33333333-3333-3333-3333-333333333333"
     }
   }
-  mock_resource "azurerm_linux_web_app" {
+  mock_resource "railway_service_domain" {
     defaults = {
-      default_hostname = "enmascarador-g9-web.azurewebsites.net"
+      domain = "enmascarador-g9.up.railway.app"
+    }
+  }
+  mock_resource "railway_tcp_proxy" {
+    defaults = {
+      domain     = "shuttle.proxy.rlwy.net"
+      proxy_port = 41234
     }
   }
 }
 
 variables {
-  subscription_id     = "00000000-0000-0000-0000-000000000000"
-  db_admin_user       = "enmascaradoradm"
+  db_admin_user       = "enmascarador"
   db_admin_password   = "Prueba#2026segura"
   masking_master_salt = "semilla-de-prueba-0123456789"
   admin_password      = "Admin#2026"
 }
 
-run "nombres_y_region" {
+run "proyecto_y_entorno" {
   command = plan
 
   assert {
-    condition     = azurerm_resource_group.rg.name == "enmascarador-g9-rg"
-    error_message = "El grupo de recursos debe usar el prefijo del proyecto."
+    condition     = railway_project.proyecto.name == "enmascarador-g9"
+    error_message = "El proyecto debe llamarse enmascarador-g9."
   }
   assert {
-    condition     = azurerm_linux_web_app.app.name == "enmascarador-g9-web"
-    error_message = "El nombre del App Service no sigue la convención <prefijo>-web."
+    condition     = railway_project.proyecto.private
+    error_message = "El proyecto debe ser privado."
   }
   assert {
-    condition     = azurerm_postgresql_flexible_server.pg.location == "eastus2"
-    error_message = "La región por defecto debe ser eastus2."
+    condition     = railway_project.proyecto.default_environment.name == "production"
+    error_message = "El entorno por defecto debe ser production."
   }
 }
 
-run "postgresql_bd_interna" {
+run "postgresql_con_volumen_persistente" {
   command = plan
 
   assert {
-    condition     = azurerm_postgresql_flexible_server.pg.version == "16"
-    error_message = "La BD interna debe usar PostgreSQL 16 (igual que docker-compose)."
+    condition     = startswith(railway_service.postgres.source_image, "ghcr.io/railwayapp-templates/postgres-ssl:16")
+    error_message = "La BD interna debe usar PostgreSQL 16 con SSL (plantilla oficial de Railway)."
   }
   assert {
-    condition     = azurerm_postgresql_flexible_server_database.app.name == "enmascarador_app"
+    condition     = railway_service.postgres.volume.mount_path == "/var/lib/postgresql/data"
+    error_message = "Los datos de PostgreSQL deben guardarse en un volumen persistente."
+  }
+  assert {
+    condition     = contains([for v in railway_variable_collection.postgres.variables : v.name], "PGDATA")
+    error_message = "PGDATA debe apuntar a una subcarpeta del volumen."
+  }
+  assert {
+    condition     = one([for v in railway_variable_collection.postgres.variables : v.value if v.name == "POSTGRES_DB"]) == "enmascarador_app"
     error_message = "La base de datos debe llamarse enmascarador_app."
   }
-  assert {
-    condition     = azurerm_postgresql_flexible_server.pg.backup_retention_days >= 7
-    error_message = "Los backups automáticos de Azure deben retenerse al menos 7 días."
-  }
 }
 
-run "firewall_solo_servicios_azure" {
-  command = plan
-
-  assert {
-    condition     = azurerm_postgresql_flexible_server_firewall_rule.azure.start_ip_address == "0.0.0.0" && azurerm_postgresql_flexible_server_firewall_rule.azure.end_ip_address == "0.0.0.0"
-    error_message = "El firewall no debe abrir PostgreSQL a todo Internet."
-  }
-}
-
-run "app_service_seguro" {
+run "app_usa_red_privada" {
   command = apply
 
   assert {
-    condition     = azurerm_linux_web_app.app.https_only
-    error_message = "La aplicación debe forzar HTTPS."
+    condition     = one([for v in railway_variable_collection.app.variables : v.value if v.name == "APP_DB_URL"]) == "jdbc:postgresql://postgres.railway.internal:5432/enmascarador_app"
+    error_message = "La app debe conectarse a PostgreSQL por la red privada de Railway."
   }
   assert {
-    condition     = azurerm_linux_web_app.app.site_config[0].minimum_tls_version == "1.2"
-    error_message = "La versión mínima de TLS debe ser 1.2."
+    condition     = alltrue([for n in ["APP_DB_URL", "APP_DB_USER", "APP_DB_PASSWORD", "MASKING_MASTER_SALT", "ADMIN_PASSWORD"] : contains([for v in railway_variable_collection.app.variables : v.name], n)])
+    error_message = "Faltan variables de entorno de la aplicación."
   }
   assert {
-    condition     = azurerm_linux_web_app.app.site_config[0].health_check_path == "/health"
-    error_message = "El health check debe apuntar a /health."
+    condition     = output.app_url == "https://enmascarador-g9.up.railway.app"
+    error_message = "La salida app_url no es correcta."
   }
   assert {
-    condition     = azurerm_linux_web_app.app.site_config[0].application_stack[0].java_server == "TOMCAT" && azurerm_linux_web_app.app.site_config[0].application_stack[0].java_server_version == "10.1"
-    error_message = "La aplicación necesita Tomcat 10.1 (Jakarta EE 10)."
-  }
-  assert {
-    condition     = startswith(azurerm_linux_web_app.app.app_settings["APP_DB_URL"], "jdbc:postgresql://enmascarador-g9-pg.postgres.database.azure.com:5432/enmascarador_app")
-    error_message = "APP_DB_URL debe apuntar al servidor PostgreSQL aprovisionado."
-  }
-  assert {
-    condition     = endswith(azurerm_linux_web_app.app.app_settings["APP_DB_URL"], "sslmode=require")
-    error_message = "La conexión a PostgreSQL debe exigir SSL."
-  }
-  assert {
-    condition     = output.webapp_url == "https://enmascarador-g9-web.azurewebsites.net"
-    error_message = "La salida webapp_url no es correcta."
+    condition     = output.db_public_port == 41234
+    error_message = "La salida db_public_port debe venir del proxy TCP."
   }
 }
 
-run "plan_gratuito_sin_always_on" {
+run "proxy_tcp_solo_al_puerto_de_postgres" {
+  command = plan
+
+  assert {
+    condition     = railway_tcp_proxy.postgres.application_port == 5432
+    error_message = "El proxy TCP debe exponer solo el puerto 5432 de PostgreSQL."
+  }
+}
+
+run "dominio_publico_de_la_app" {
+  command = plan
+
+  assert {
+    condition     = railway_service_domain.app.subdomain == "enmascarador-g9"
+    error_message = "El subdominio por defecto debe ser enmascarador-g9."
+  }
+}
+
+run "rechaza_nombre_invalido" {
   command = plan
 
   variables {
-    app_sku = "F1"
+    proyecto = "Enmascarador_G9"
   }
 
-  assert {
-    condition     = azurerm_linux_web_app.app.site_config[0].always_on == false
-    error_message = "El plan F1 no admite always_on."
-  }
+  expect_failures = [var.proyecto]
 }
 
-run "rechaza_prefijo_invalido" {
-  command = plan
-
-  variables {
-    prefijo = "Enmascarador_G9"
-  }
-
-  expect_failures = [var.prefijo]
-}
-
-run "rechaza_usuario_reservado" {
+run "rechaza_usuario_postgres" {
   command = plan
 
   variables {
@@ -135,6 +131,16 @@ run "rechaza_usuario_reservado" {
   }
 
   expect_failures = [var.db_admin_user]
+}
+
+run "rechaza_contrasena_corta" {
+  command = plan
+
+  variables {
+    db_admin_password = "corta"
+  }
+
+  expect_failures = [var.db_admin_password]
 }
 
 run "rechaza_semilla_corta" {
