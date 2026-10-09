@@ -3,8 +3,9 @@
 # ------------------------------------------------------------------
 #  1. build      Maven: compila y ejecuta las pruebas JUnit (reporte en el resumen), genera el WAR.
 #  2. release    Crea el tag y el GitHub Release (WAR + reporte) y publica la imagen Docker en GHCR.
-#  3. deploy     Despliega el WAR en el App Service aprovisionado por Terraform (infra.yml)
-#                y comprueba /health. Necesita AZURE_CREDENTIALS.
+#  3. deploy     Despliega la versión en el servicio de Railway aprovisionado por Terraform (infra.yml) con
+#                `railway up` (construye el Dockerfile) y comprueba /health.
+#                Necesita RAILWAY_TOKEN y TF_STATE_PASSPHRASE (para leer los IDs de Railway del estado).
 # ==================================================================
 name: Release y despliegue
 
@@ -29,9 +30,6 @@ permissions:
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
-
-env:
-  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
 
 jobs:
   build:
@@ -170,58 +168,54 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
-    name: Despliegue en Azure App Service
+    name: Despliegue en Railway
     needs: release
     runs-on: ubuntu-latest
     environment:
       name: produccion
-      url: ${{ steps.deploy.outputs.url }}
+      url: ${{ steps.salud.outputs.url }}
     env:
-      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
     steps:
       - name: Verificar secretos
         id: check
         run: |
-          if [ -n "$AZURE_CREDENTIALS" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+          if [ -n "$RAILWAY_API_TOKEN" ] && [ -n "$TF_STATE_PASSPHRASE" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Falta AZURE_CREDENTIALS. Se omite el despliegue (el release sí se creó)."
+            echo "::warning::Faltan RAILWAY_TOKEN o TF_STATE_PASSPHRASE. Se omite el despliegue (el release sí se creó)."
           fi
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v4
         if: steps.check.outputs.ok == 'true'
         with:
-          name: war
-          path: dist
+          ref: ${{ needs.release.outputs.version }}
 
-      - uses: azure/login@v2
+      - name: Leer los IDs de Railway (salidas de Terraform)
         if: steps.check.outputs.ok == 'true'
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+        run: bash scripts/ci/railway-salidas.sh
 
-      - name: Desplegar WAR
-        id: deploy
+      - name: Desplegar con railway up
         if: steps.check.outputs.ok == 'true'
         run: |
-          APP="${PREFIJO}-web"
-          RG="${PREFIJO}-rg"
-          az webapp show -g "$RG" -n "$APP" -o none \
-            || { echo "::error::No existe $APP. Ejecute primero 'Infraestructura (Terraform)' con la acción apply."; exit 1; }
-          az webapp deploy -g "$RG" -n "$APP" --src-path dist/enmascarador.war --type war --async false
-          echo "url=https://$(az webapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
+          npm install -g @railway/cli@5 --silent
+          railway --version
+          railway up --ci --project "$RW_PROJECT_ID" --environment "$RW_ENVIRONMENT_ID" --service "$RW_APP_SERVICE_ID"
 
       - name: Comprobar /health
+        id: salud
         if: steps.check.outputs.ok == 'true'
         run: |
-          URL="${{ steps.deploy.outputs.url }}"
           for i in $(seq 1 30); do
-            if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/health")" = "200" ]; then
-              echo "Aplicación disponible en $URL"
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' "$RW_APP_URL/health")" = "200" ]; then
+              echo "Aplicación disponible en $RW_APP_URL"
+              echo "url=$RW_APP_URL" >> "$GITHUB_OUTPUT"
               {
-                echo "## 🚀 Despliegue ${{ needs.release.outputs.version }}"
+                echo "## 🚀 Despliegue ${{ needs.release.outputs.version }} en Railway"
                 echo ""
                 echo "| Campo | Valor |"
                 echo "|---|---|"
-                echo "| URL | $URL |"
+                echo "| URL | $RW_APP_URL |"
                 echo "| Health check | ✅ /health respondió 200 (intento $i) |"
                 echo "| Fecha | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
               } >> "$GITHUB_STEP_SUMMARY"
