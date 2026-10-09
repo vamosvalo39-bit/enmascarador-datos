@@ -1,0 +1,56 @@
+Enmascarador de Datos en BD 1.0.0
+Fecha: 2026-10-09 03:13 UTC
+
+=== BENCHMARK: Enmascarador de Datos en BD (misma BD FinanTech) ===
+
+--- PASO 1. Detección automática: 28 columnas sensibles de 58 columnas ---
+  atenciones.diagnostico       SUBST_TEXT
+  clientes.apellidos           SUBST_LAST_NAME
+  clientes.direccion           SUBST_ADDRESS
+  clientes.distrito            SUBST_CITY
+  clientes.dni                 FPE_DNI
+  clientes.email               SUBST_EMAIL
+  clientes.fecha_nacimiento    OBF_DATE
+  clientes.nombres             SUBST_FIRST_NAME
+  clientes.telefono            FPE_DIGITS
+  cuentas.cliente_dni          FPE_DNI
+  cuentas.numero_cuenta        FPE_DIGITS
+  cuentas.saldo                SHUFFLE
+  empleados.celular            FPE_DIGITS
+  empleados.dni                FPE_DNI
+  empleados.email              SUBST_EMAIL
+  empleados.fecha_ingreso      SHUFFLE
+  empleados.nombre_completo    SUBST_FULL_NAME
+  empleados.sueldo             SHUFFLE
+  pacientes.apellidos          SUBST_LAST_NAME
+  pacientes.dni                FPE_DNI
+  pacientes.fecha_nacimiento   OBF_DATE
+  pacientes.historia_clinica   FPE_DIGITS
+  pacientes.nombres            SUBST_FIRST_NAME
+  pacientes.telefono           FPE_DIGITS
+  pedidos.direccion_envio      SUBST_ADDRESS
+  tarjetas.limite_credito      OBF_NUMBER
+  tarjetas.numero_tarjeta      FPE_CARD
+  transacciones.monto          OBF_NUMBER
+
+--- PASO 2. Enmascaramiento de toda la BD con FK y UNIQUE activas ---
+  Estado: COMPLETADO · 12180 filas · 303 ms · 2411881 filas/min
+  cuentas_total=1500  cuentas_huerfanas=0  (verificación de 5 FK: 0 huérfanos)
+  clientes=1000  emails_distintos=1000  dni_distintos=1000
+
+--- PASO 3. Antes y después (5 primeros clientes) ---
+  1  32938038 | Alfonso Espino Arroyo | alfonso.espino@yahoo.es     ->  44972840 | Ana María Burgos | ernesto.cerda.4ae0b5@demo.test | 996391587
+  2  11279054 | Homero José Luis Collado Muñoz | homero.collado@gmail.com ->  04485431 | Diego Sepúlveda | federico.crespo.60f909@ejemplo.pe | 942631644
+  3  07230916 | Beatriz Ureña Rascón | beatriz.urena@hotmail.com    ->  77390861 | Gregorio Delacrúz | daniel.rivas.576c84@pruebas.com | 977811861
+  4  29526750 | Ramiro José María Parra Medrano | ramiro.parra@outlook.com ->  28453394 | Julio César Cardenas | elena.rojas.dbc872@demo.test | 916472325
+  5  52052452 | Leticia Armijo Fonseca | leticia.armijo@hotmail.com ->  75556130 | Virginia Frías | joseluis.salinas.8c35c9@ejemplo.pe | 903871899
+
+--- PASO 4. Formato de las tarjetas: BIN y dígito Luhn ---
+  tarjetas=1000  luhn_valido_despues=1000  bin_conservado=1000  longitud_conservada=1000  numero_cambiado=1000
+  4557889950107008 -> 4557889972334077
+  5241354254736381 -> 5241359082066026
+  4557880493609261 -> 4557880195111293
+
+--- PASO 5. Determinismo: dos ejecuciones con la misma semilla ---
+  DNI iguales entre ejecución 1 y 2: 1000 de 1000
+  DNI de 8 dígitos: 1000 de 1000

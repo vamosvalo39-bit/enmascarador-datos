@@ -1,0 +1,127 @@
+PostgreSQL Anonymizer sobre 18.6 (Debian 18.6-1.pgdg13+2)
+Fecha: 2026-10-09 03:13 UTC
+
+CREATE EXTENSION
+ Versión de PostgreSQL Anonymizer 
+----------------------------------
+ 3.2.3
+
+
+=== PASO 1. Detección automática de columnas sensibles (anon.detect) ===
+    Diccionario en_US:
+   tabla   | columna | categoria 
+-----------+---------+-----------
+ clientes  | email   | email
+ empleados | email   | email
+
+    Diccionario fr_FR:
+     tabla     | columna | categoria  
+---------------+---------+------------
+ atenciones    | id      | account_id
+ clientes      | email   | email
+ clientes      | id      | account_id
+ cuentas       | id      | account_id
+ empleados     | email   | email
+ empleados     | id      | account_id
+ pacientes     | id      | account_id
+ pedidos       | id      | account_id
+ tarjetas      | id      | account_id
+ transacciones | id      | account_id
+
+    -> No detecta dni, nombres, apellidos, telefono, direccion, numero_tarjeta, historia_clinica ni diagnostico
+       (columnas en español). Además marca los id como account_id (falso positivo).
+
+=== PASO 2. Idioma de los datos falsos ===
+psql:/tmp/01.sql:25: ERROR:  Anon: es_ES is not a supported locale for FirstName
+ nombre  | apellido |    direccion     
+---------+----------+------------------
+ Arvilla | Ruecker  | Luettgen Isle
+ Casimir | Padberg  | Homenick Tunnel
+ Ayana   | Kiehn    | Mayer Expressway
+
+    -> No hay locale en español: los nombres y direcciones salen en inglés.
+
+=== PASO 3. Reglas de enmascaramiento estático (SECURITY LABEL), escritas a mano ===
+          columna          |                              regla                              
+---------------------------+-----------------------------------------------------------------
+ clientes.apellidos        | MASKED WITH FUNCTION anon.dummy_last_name()
+ clientes.direccion        | MASKED WITH FUNCTION anon.dummy_street_name()
+ clientes.dni              | MASKED WITH FUNCTION anon.random_number_with_format('########')
+ clientes.email            | MASKED WITH FUNCTION anon.dummy_free_email()
+ clientes.fecha_nacimiento | MASKED WITH FUNCTION anon.dnoise(fecha_nacimiento, '180 days')
+ clientes.nombres          | MASKED WITH FUNCTION anon.dummy_first_name()
+ clientes.telefono         | MASKED WITH FUNCTION anon.random_phone('9')
+ cuentas.cliente_dni       | MASKED WITH FUNCTION anon.random_number_with_format('########')
+ tarjetas.numero_tarjeta   | MASKED WITH FUNCTION anon.dummy_credit_card_number()
+
+SELECT 5
+SELECT 1000
+CREATE FUNCTION
+DO
+GRANT
+GRANT
+DO
+SET
+
+=== PASO 4a. Enmascarar solo clientes.dni (anon.anonymize_column) con la FK activa ===
+psql:/tmp/01.sql:77: ERROR:  update or delete on table "clientes" violates foreign key constraint "cuentas_cliente_dni_fkey" on table "cuentas"
+DETAIL:  Key (dni)=(32938038) is still referenced from table "cuentas".
+    -> Falla por la FK cuentas.cliente_dni -> clientes.dni: el DNI nuevo es aleatorio y no se propaga a cuentas.
+
+=== PASO 4b. Enmascarar solo clientes.email, 5 intentos (UNIQUE en email) ===
+psql:/tmp/01.sql:96: NOTICE:  Intentos que fallaron por correo duplicado: 2 de 5
+DO
+    -> dummy_free_email() elige correos al azar de un conjunto limitado: con 1000 clientes los repite con frecuencia
+       y viola la restricción UNIQUE.
+
+=== PASO 5. Única salida: quitar la FK y el UNIQUE de email, y enmascarar toda la BD ===
+ALTER TABLE
+ALTER TABLE
+ anonimizado 
+-------------
+ t
+
+ cuentas_total | cuentas_huerfanas 
+---------------+-------------------
+          1500 |              1500
+
+ clientes | emails_distintos 
+----------+------------------
+     1000 |             1000
+
+    -> Se pierde la integridad referencial (cuentas huérfanas) y la BD queda sin la restricción UNIQUE en email.
+
+=== PASO 6. Antes y después (5 primeros clientes) ===
+ id | dni_antes | dni_despues |          nombre_antes           |  nombre_despues   |       email_despues        | telefono_despues 
+----+-----------+-------------+---------------------------------+-------------------+----------------------------+------------------
+  1 | 32938038  | 05880216    | Alfonso Espino Arroyo           | Summer Erdman     | geo_magnam@yahoo.com       | 9148577659
+  2 | 11279054  | 03773530    | Homero José Luis Collado Muñoz  | Marcelle MacGyver | murray_sit@yahoo.com       | 9999529757
+  3 | 07230916  | 75966766    | Beatriz Ureña Rascón            | Shad O'Hara       | godfrey_adipisci@gmail.com | 9799060994
+  4 | 29526750  | 85333631    | Ramiro José María Parra Medrano | Mabel Boyle       | carson_in@gmail.com        | 9101715341
+  5 | 52052452  | 43438912    | Leticia Armijo Fonseca          | Dejuan Larson     | kira_et@hotmail.com        | 9084781641
+
+
+=== PASO 7. Formato de las tarjetas: BIN y dígito Luhn ===
+ tarjetas | luhn_valido_antes | luhn_valido_despues | bin_conservado | longitud_conservada 
+----------+-------------------+---------------------+----------------+---------------------
+     1000 |              1000 |                 562 |              0 |                 499
+
+  tarjeta_antes   | tarjeta_despues 
+------------------+-----------------
+ 4557889950107008 | 346820557051137
+ 5241354254736381 | 4013665325292
+ 4557880493609261 | 4888011814164
+
+
+=== PASO 8. Determinismo: ¿el mismo DNI produce el mismo valor? ===
+ ejecucion_1 | ejecucion_2 
+-------------+-------------
+ 60279706    | 55805747
+
+                        hash_determinista                         | longitud 
+------------------------------------------------------------------+----------
+ b64d44ae0466a2b5ce676541e14a5596dbd53e11cb9aa7cb2ece8151e9954da4 |       64
+
+    -> Las funciones aleatorias no son deterministas. anon.hash sí lo es, pero devuelve 64 caracteres
+       hexadecimales: no cabe en VARCHAR(8) ni parece un DNI. Las funciones pseudo_* solo cubren nombres,
+       correos, ciudades, empresas e IBAN.

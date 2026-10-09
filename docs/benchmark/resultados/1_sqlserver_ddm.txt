@@ -1,0 +1,78 @@
+SQL Server Dynamic Data Masking - 16.0.4295.3
+Fecha: 2026-10-09 03:13 UTC
+
+=== PASO 1. Reglas de enmascaramiento dinámico (ALTER TABLE ... ADD MASKED) ===
+tabla columna funcion
+----- ------- -------
+clientes apellidos default()
+clientes direccion default()
+clientes dni partial(0, "XXXXXX", 2)
+clientes email email()
+clientes fecha_nacimiento default()
+clientes nombres default()
+clientes telefono partial(0, "XXXXXX", 3)
+cuentas cliente_dni partial(0, "XXXXXX", 2)
+cuentas numero_cuenta partial(0, "XXXXXXXXXXXXXXXX", 4)
+empleados sueldo random(1000.00, 9999.00)
+tarjetas numero_tarjeta partial(6, "XXXXXX", 4)
+ 
+=== PASO 2. El administrador (dbo) ve los datos reales ===
+id dni nombres apellidos email telefono
+-- --- ------- --------- ----- --------
+1 32938038 Alfonso Espino Arroyo alfonso.espino@yahoo.es 964899104
+2 11279054 Homero José Luis Collado Muñoz homero.collado@gmail.com 956044108
+3 07230916 Beatriz Ureña Rascón beatriz.urena@hotmail.com 977689450
+4 29526750 Ramiro José María Parra Medrano ramiro.parra@outlook.com 964499540
+5 52052452 Leticia Armijo Fonseca leticia.armijo@hotmail.com 962145354
+ 
+=== PASO 3. El usuario de QA ve los datos enmascarados ===
+id dni nombres apellidos email telefono fecha_nacimiento
+-- --- ------- --------- ----- -------- ----------------
+1 XXXXXX38 xxxx xxxx aXXX@XXXX.com XXXXXX104 1900-01-01
+2 XXXXXX54 xxxx xxxx hXXX@XXXX.com XXXXXX108 1900-01-01
+3 XXXXXX16 xxxx xxxx bXXX@XXXX.com XXXXXX450 1900-01-01
+4 XXXXXX50 xxxx xxxx rXXX@XXXX.com XXXXXX540 1900-01-01
+5 XXXXXX52 xxxx xxxx lXXX@XXXX.com XXXXXX354 1900-01-01
+id numero_cuenta numero_tarjeta
+-- ------------- --------------
+2 XXXXXXXXXXXXXXXX1-14 455788XXXXXX6400
+4 XXXXXXXXXXXXXXXX5-13 524135XXXXXX6699
+6 XXXXXXXXXXXXXXXX0-96 455788XXXXXX9496
+ 
+=== PASO 4. Ventaja de DDM: los JOIN siguen funcionando (se enmascara solo la salida) ===
+cuentas_unidas_por_dni
+----------------------
+1500
+ 
+=== PASO 5. Limitación: inferencia. El usuario de QA reconstruye el DNI real del cliente 1 ===
+    (filtrando con WHERE sobre la columna enmascarada, dígito por dígito)
+dni_que_ve_qa dni_reconstruido_por_qa consultas_necesarias
+------------- ----------------------- --------------------
+XXXXXX38 32938038 44
+empleados_con_sueldo_real_mayor_a_5000
+--------------------------------------
+55
+dni_real_cliente_1
+------------------
+32938038
+ 
+=== PASO 6. Limitación: copia para desarrollo. QA copia la tabla (SELECT INTO) ===
+id dni nombres apellidos email fecha_nacimiento
+-- --- ------- --------- ----- ----------------
+1 XXXXXX38 xxxx xxxx aXXX@XXXX.com 1900-01-01
+2 XXXXXX54 xxxx xxxx hXXX@XXXX.com 1900-01-01
+3 XXXXXX16 xxxx xxxx bXXX@XXXX.com 1900-01-01
+4 XXXXXX50 xxxx xxxx rXXX@XXXX.com 1900-01-01
+5 XXXXXX52 xxxx xxxx lXXX@XXXX.com 1900-01-01
+filas dni_distintos emails_distintos nombres_distintos fechas_distintas
+----- ------------- ---------------- ----------------- ----------------
+1000 100 20 1 1
+    -> La copia queda con valores XXXX: se pierden la unicidad (UNIQUE), el formato y la utilidad para pruebas.
+ 
+=== PASO 7. Limitación: el dato real nunca sale de la BD. Basta un GRANT UNMASK ===
+id dni nombres apellidos email
+-- --- ------- --------- -----
+1 32938038 Alfonso Espino Arroyo alfonso.espino@yahoo.es
+2 11279054 Homero José Luis Collado Muñoz homero.collado@gmail.com
+3 07230916 Beatriz Ureña Rascón beatriz.urena@hotmail.com
+    -> Un backup (.bak) de esta BD también contiene todos los datos reales.
