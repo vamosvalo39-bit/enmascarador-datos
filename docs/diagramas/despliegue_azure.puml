@@ -1,0 +1,39 @@
+@startuml despliegue_azure
+!pragma layout smetana
+skinparam shadowing false
+title Diagrama de Despliegue - Azure (aprovisionado con Terraform)
+node "PC del usuario" as pc {
+  artifact "Navegador web" as nav
+}
+cloud "GitHub" {
+  node "GitHub Actions" as gha {
+    artifact "infra.yml\n(Terraform + Infracost)" as wfi
+    artifact "liquibase.yml" as wfl
+    artifact "backup.yml\n(pg_dump diario, GFS)" as wfb
+    artifact "release.yml\n(Maven, Release, GHCR)" as wfr
+  }
+  artifact "Artifacts\n(backups, reportes)" as art
+}
+cloud "Microsoft Azure (resource group enmascarador-g9-rg)" {
+  node "App Service Linux (plan B1)\nenmascarador-g9-web" as web {
+    node "Apache Tomcat 10.1\nJava 17" as tomcat {
+      artifact "ROOT.war\n(enmascarador)" as war
+    }
+    folder "/home/data\n(BD demo, logs)" as data
+  }
+  database "PostgreSQL Flexible Server 16\nenmascarador-g9-pg\n(BD interna: enmascarador_app)" as pg
+}
+database "BD origen\n(MySQL / PostgreSQL / SQLite)" as src
+database "BD destino de pruebas" as dst
+nav --> war : HTTPS 443
+war --> pg : JDBC 5432 (SSL)
+war --> src : JDBC solo lectura
+war --> dst : JDBC executeBatch
+war --> data
+wfi ..> web : terraform apply
+wfi ..> pg : terraform apply
+wfl ..> pg : liquibase update
+wfb ..> pg : pg_dump
+wfb ..> art : backup verificado
+wfr ..> war : az webapp deploy
+@enduml
