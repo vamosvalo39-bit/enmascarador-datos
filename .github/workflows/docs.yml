@@ -1,0 +1,113 @@
+# ==================================================================
+# docs.yml — Documentación del proyecto en README.md
+# ------------------------------------------------------------------
+#  Genera y publica en README.md (sección entre <!-- DOCS-AUTO:INICIO --> y <!-- DOCS-AUTO:FIN -->):
+#   - Diccionario de datos      desde el catálogo de PostgreSQL (BD creada con el changelog de Liquibase)
+#   - Diagrama entidad-relación Mermaid, desde las claves primarias y foráneas reales
+#   - Diagrama de clases        Mermaid, desde el código fuente Java (uno por paquete)
+#   - Diagrama de componentes   PlantUML -> SVG
+#   - Diagrama de despliegue    PlantUML -> SVG
+#  y hace commit de los cambios.
+# ==================================================================
+name: Documentación README
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/main/java/**'
+      - 'liquibase/**'
+      - 'docs/diagramas/*.puml'
+      - 'scripts/docs/**'
+      - '.github/workflows/docs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: docs-readme
+  cancel-in-progress: true
+
+env:
+  PLANTUML_VERSION: '1.2025.4'
+
+jobs:
+  readme:
+    name: Generar documentación del README
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: enmascarador_app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: enmascarador_app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Crear la BD con los changesets de Liquibase
+        run: |
+          for f in liquibase/changelog/sql/*.sql; do
+            psql -X -q -v ON_ERROR_STOP=1 -f "$f"
+          done
+
+      - name: Exportar el catálogo de la BD
+        run: psql -X -At -v ON_ERROR_STOP=1 -f scripts/docs/catalogo.sql > catalogo.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Renderizar diagramas PlantUML a SVG
+        run: |
+          sudo apt-get install -y -qq graphviz > /dev/null
+          curl -fsSL -o plantuml.jar \
+            "https://github.com/plantuml/plantuml/releases/download/v${PLANTUML_VERSION}/plantuml-${PLANTUML_VERSION}.jar"
+          java -jar plantuml.jar -tsvg -charset UTF-8 -o svg docs/diagramas/*.puml
+          ls docs/diagramas/svg
+
+      - name: Generar diccionario y diagramas en README.md
+        run: python3 scripts/docs/generar_docs.py catalogo.json src/main/java README.md
+
+      - name: Commit de la documentación
+        id: commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md docs/diagramas/svg
+          if git diff --cached --quiet; then
+            echo "cambios=false" >> "$GITHUB_OUTPUT"
+            echo "Sin cambios en la documentación"
+          else
+            git commit -m "docs: actualizar diccionario de datos y diagramas del README [skip ci]"
+            git push
+            echo "cambios=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Resumen
+        run: |
+          {
+            echo "## 📚 Documentación del README"
+            echo ""
+            echo "| Elemento | Origen |"
+            echo "|---|---|"
+            echo "| Diccionario de datos | $(jq '.tablas | length' catalogo.json) tablas, $(jq '.vistas | length' catalogo.json) vistas (catálogo PostgreSQL) |"
+            echo "| Diagrama entidad-relación | Mermaid desde las claves de la BD |"
+            echo "| Diagrama de clases | Mermaid desde $(find src/main/java -name '*.java' | wc -l) archivos Java |"
+            echo "| Componentes y despliegue | $(ls docs/diagramas/svg/*.svg | wc -l) SVG desde PlantUML |"
+            echo "| Commit | ${{ steps.commit.outputs.cambios == 'true' && 'README actualizado' || 'sin cambios' }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
