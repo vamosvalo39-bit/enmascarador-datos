@@ -1,0 +1,24 @@
+{
+  "fuente": "https://docs.railway.com/reference/pricing/plans",
+  "consultado": "2026-10-09",
+  "moneda": "USD",
+  "precios": {
+    "vcpu_mes": 20.0,
+    "ram_gb_mes": 10.0,
+    "volumen_gb_mes": 0.15,
+    "egreso_gb": 0.05
+  },
+  "planes": {
+    "Hobby": { "cuota_mes": 5.0, "consumo_incluido": 5.0 },
+    "Pro": { "cuota_mes": 20.0, "consumo_incluido": 20.0 }
+  },
+  "plan": "Hobby",
+  "consumo_estimado": {
+    "servicios": {
+      "enmascarador-web": { "vcpu": 0.1, "ram_gb": 0.5, "descripcion": "Tomcat 10.1 + JRE 17, uso de demostración" },
+      "postgres": { "vcpu": 0.02, "ram_gb": 0.1, "descripcion": "BD interna: usuarios, perfiles e historial" }
+    },
+    "volumen_gb": 1.0,
+    "egreso_gb": 2.0
+  }
+}
