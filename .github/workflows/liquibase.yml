@@ -1,0 +1,206 @@
+# ==================================================================
+# liquibase.yml — Objetos de la BD interna con Liquibase
+# ------------------------------------------------------------------
+#  1. verificar  PostgreSQL 16 temporal: validate -> update-sql -> update -> rollback/update
+#                (prueba de reversión) -> history -> verificación de objetos -> db-doc.
+#                No necesita secretos: siempre genera el reporte de ejecuciones.
+#  2. azure      Aplica los mismos changesets en el PostgreSQL de Azure (si hay secretos).
+# ==================================================================
+name: Base de datos (Liquibase)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'liquibase/**'
+      - '.github/workflows/liquibase.yml'
+  pull_request:
+    paths:
+      - 'liquibase/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LIQUIBASE_IMAGE: liquibase/liquibase:4.33.0
+  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
+
+jobs:
+  verificar:
+    name: Verificar changelog en PostgreSQL temporal
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: enmascarador
+          POSTGRES_PASSWORD: enmascarador
+          POSTGRES_DB: enmascarador_app
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U enmascarador"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      LB_URL: jdbc:postgresql://localhost:5432/enmascarador_app
+      LB_USER: enmascarador
+      LB_PASS: enmascarador
+      PGPASSWORD: enmascarador
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Preparar Liquibase (la imagen incluye el driver JDBC de PostgreSQL)
+        run: |
+          mkdir -p reporte && chmod 777 reporte
+          docker pull -q "$LIQUIBASE_IMAGE"
+          cat > lb.sh <<'EOF'
+          #!/usr/bin/env bash
+          # Ejecuta un comando de Liquibase contra $LB_URL
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/liquibase/changelog:/liquibase/changelog" \
+            -v "$GITHUB_WORKSPACE/reporte:/liquibase/reporte" \
+            -e LIQUIBASE_COMMAND_URL="$LB_URL" \
+            -e LIQUIBASE_COMMAND_USERNAME="$LB_USER" \
+            -e LIQUIBASE_COMMAND_PASSWORD="$LB_PASS" \
+            -e LIQUIBASE_COMMAND_CHANGELOG_FILE=db.changelog-master.yaml \
+            -e LIQUIBASE_SHOW_BANNER=false \
+            -w /liquibase/changelog \
+            "$LIQUIBASE_IMAGE" "$@"
+          EOF
+          chmod +x lb.sh
+
+      - name: validate
+        id: validate
+        run: ./lb.sh validate | tee reporte/01_validate.txt
+
+      - name: update-sql (SQL que se ejecutará)
+        run: ./lb.sh update-sql | tee reporte/02_update.sql
+
+      - name: update
+        id: update
+        run: ./lb.sh update | tee reporte/03_update.txt
+
+      - name: Prueba de reversión (rollback de los 3 últimos changesets y nuevo update)
+        id: rollback
+        run: |
+          ./lb.sh rollback-count --count=3 | tee reporte/04_rollback.txt
+          ./lb.sh update | tee -a reporte/04_rollback.txt
+
+      - name: status (debe quedar sin pendientes)
+        run: ./lb.sh status --verbose | tee reporte/05_status.txt
+
+      - name: history
+        run: ./lb.sh history | tee reporte/06_history.txt
+
+      - name: Verificar objetos creados
+        id: objetos
+        run: |
+          psql -h localhost -U enmascarador -d enmascarador_app -v ON_ERROR_STOP=1 -AF '|' -c "
+            SELECT 'tabla' AS tipo, table_name AS nombre FROM information_schema.tables
+             WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name NOT LIKE 'databasechangelog%'
+            UNION ALL SELECT 'vista', table_name FROM information_schema.views WHERE table_schema = 'public'
+            UNION ALL SELECT 'indice', indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname LIKE 'idx_%'
+            UNION ALL SELECT 'check', conname FROM pg_constraint WHERE contype = 'c' AND conname LIKE 'chk_%'
+            ORDER BY 1, 2;" | tee reporte/07_objetos.txt
+          TABLAS=$(grep -c '^tabla|' reporte/07_objetos.txt)
+          VISTAS=$(grep -c '^vista|' reporte/07_objetos.txt)
+          INDICES=$(grep -c '^indice|' reporte/07_objetos.txt)
+          echo "tablas=$TABLAS" >> "$GITHUB_OUTPUT"
+          echo "vistas=$VISTAS" >> "$GITHUB_OUTPUT"
+          echo "indices=$INDICES" >> "$GITHUB_OUTPUT"
+          [ "$TABLAS" -eq 6 ] && [ "$VISTAS" -eq 3 ] && [ "$INDICES" -eq 6 ] \
+            || { echo "::error::Se esperaban 6 tablas, 3 vistas y 6 índices"; exit 1; }
+
+      - name: Documentación de la BD (db-doc)
+        run: ./lb.sh db-doc --output-directory=/liquibase/reporte/dbdoc
+
+      - name: Reporte de ejecuciones
+        if: always()
+        run: |
+          {
+            echo "## 🗃️ Reporte de Liquibase — BD interna (PostgreSQL 16)"
+            echo ""
+            echo "| Paso | Resultado |"
+            echo "|---|---|"
+            echo "| validate | ${{ steps.validate.outcome }} |"
+            echo "| update | ${{ steps.update.outcome }} |"
+            echo "| rollback + update | ${{ steps.rollback.outcome }} |"
+            echo "| Objetos | ${{ steps.objetos.outputs.tablas }} tablas · ${{ steps.objetos.outputs.vistas }} vistas · ${{ steps.objetos.outputs.indices }} índices |"
+            echo ""
+            echo "### Changesets ejecutados (DATABASECHANGELOG)"
+            echo ""
+            echo "| # | Changeset | Autor | Fecha | Tipo | Etiquetas | Descripción |"
+            echo "|---|---|---|---|---|---|---|"
+            psql -h localhost -U enmascarador -d enmascarador_app -At -F ' | ' -c "
+              SELECT orderexecuted, id, author, to_char(dateexecuted, 'YYYY-MM-DD HH24:MI:SS'), exectype,
+                     COALESCE(labels, ''), COALESCE(comments, '')
+              FROM databasechangelog ORDER BY orderexecuted" | sed 's/^/| /; s/$/ |/'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Subir reporte de Liquibase
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: reporte-liquibase
+          path: reporte/
+
+  azure:
+    name: Aplicar en PostgreSQL de Azure
+    needs: verificar
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    env:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      LB_USER: ${{ secrets.DB_ADMIN_USER }}
+      LB_PASS: ${{ secrets.DB_ADMIN_PASSWORD }}
+    steps:
+      - name: Verificar secretos
+        id: check
+        run: |
+          if [ -n "$AZURE_CREDENTIALS" ] && [ -n "$LB_USER" ] && [ -n "$LB_PASS" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Faltan secretos (AZURE_CREDENTIALS, DB_ADMIN_USER, DB_ADMIN_PASSWORD). Solo se verificó en la BD temporal."
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.ok == 'true'
+
+      - uses: azure/login@v2
+        if: steps.check.outputs.ok == 'true'
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Abrir firewall para el runner
+        if: steps.check.outputs.ok == 'true'
+        run: bash scripts/ci/pg-firewall.sh abrir
+
+      - name: update e history en Azure
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          LB_URL="jdbc:postgresql://${PREFIJO}-pg.postgres.database.azure.com:5432/enmascarador_app?sslmode=require"
+          for CMD in update history; do
+            docker run --rm \
+              -v "$GITHUB_WORKSPACE/liquibase/changelog:/liquibase/changelog" \
+              -e LIQUIBASE_COMMAND_URL="$LB_URL" \
+              -e LIQUIBASE_COMMAND_USERNAME="$LB_USER" \
+              -e LIQUIBASE_COMMAND_PASSWORD="$LB_PASS" \
+              -e LIQUIBASE_COMMAND_CHANGELOG_FILE=db.changelog-master.yaml \
+              -e LIQUIBASE_SHOW_BANNER=false \
+              -w /liquibase/changelog \
+              "$LIQUIBASE_IMAGE" $CMD | tee "lb-$CMD.txt"
+          done
+          {
+            echo "## ☁️ Liquibase en Azure (${PREFIJO}-pg)"
+            echo '```'
+            cat lb-history.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Cerrar firewall
+        if: always() && steps.check.outputs.ok == 'true'
+        run: bash scripts/ci/pg-firewall.sh cerrar
