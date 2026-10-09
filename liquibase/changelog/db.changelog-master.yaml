@@ -1,0 +1,16 @@
+# Changelog maestro de la BD interna del Enmascarador (PostgreSQL).
+# La aplicación también crea las tablas con CREATE TABLE IF NOT EXISTS (AppDatabase.initSchema) para SQLite local;
+# por eso los changesets de tablas tienen precondición: si la tabla ya existe se marcan como ejecutados (MARK_RAN).
+databaseChangeLog:
+  - include:
+      file: sql/001_tablas.sql
+      relativeToChangelogFile: true
+  - include:
+      file: sql/002_indices.sql
+      relativeToChangelogFile: true
+  - include:
+      file: sql/003_comentarios.sql
+      relativeToChangelogFile: true
+  - include:
+      file: sql/004_vistas_uso.sql
+      relativeToChangelogFile: true
