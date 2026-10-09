@@ -1,0 +1,234 @@
+# ==================================================================
+# release.yml — Build, release y despliegue de la aplicación
+# ------------------------------------------------------------------
+#  1. build      Maven: compila y ejecuta las pruebas JUnit (reporte en el resumen), genera el WAR.
+#  2. release    Crea el tag y el GitHub Release (WAR + reporte) y publica la imagen Docker en GHCR.
+#  3. deploy     Despliega el WAR en el App Service aprovisionado por Terraform (infra.yml)
+#                y comprueba /health. Necesita AZURE_CREDENTIALS.
+# ==================================================================
+name: Release y despliegue
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+      - 'Dockerfile'
+      - '.github/workflows/release.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'pom.xml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
+
+jobs:
+  build:
+    name: Build y pruebas
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Compilar y probar (mvnw verify)
+        id: mvn
+        run: |
+          chmod +x mvnw
+          ./mvnw -B -ntp verify
+
+      - name: Reporte de pruebas JUnit
+        if: always()
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          filas, tot = [], {"tests": 0, "failures": 0, "errors": 0, "skipped": 0, "time": 0.0}
+          for f in sorted(glob.glob("target/surefire-reports/TEST-*.xml")):
+              s = ET.parse(f).getroot()
+              for k in ("tests", "failures", "errors", "skipped"):
+                  tot[k] += int(s.get(k, 0))
+              tot["time"] += float(s.get("time", 0))
+              for c in s.iter("testcase"):
+                  estado = "❌" if c.find("failure") is not None or c.find("error") is not None else ("⏭️" if c.find("skipped") is not None else "✅")
+                  filas.append(f"| {estado} | {c.get('classname').split('.')[-1]} | {c.get('name')} | {float(c.get('time', 0)):.3f} s |")
+          ok = tot["tests"] - tot["failures"] - tot["errors"] - tot["skipped"]
+          print("## 🧪 Pruebas JUnit\n")
+          print(f"**{ok}/{tot['tests']} superadas** · {tot['failures']} fallidas · {tot['errors']} con error · {tot['skipped']} omitidas · {tot['time']:.1f} s\n")
+          print("| | Clase | Prueba | Tiempo |\n|---|---|---|---|")
+          print("\n".join(filas))
+          EOF
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reporte-junit
+          path: target/surefire-reports/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: war
+          path: target/enmascarador.war
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release + imagen Docker
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Versión
+        id: version
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then V="${GITHUB_REF_NAME}"; else V="v1.0.${GITHUB_RUN_NUMBER}"; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: war
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: reporte-junit
+          path: reporte-junit
+
+      - name: Empaquetar reporte de pruebas
+        run: |
+          mv dist/enmascarador.war "dist/enmascarador-${{ steps.version.outputs.version }}.war"
+          (cd reporte-junit && zip -qr "../dist/reporte-pruebas-${{ steps.version.outputs.version }}.zip" .)
+          sha256sum dist/* > dist/SHA256SUMS.txt
+
+      - name: Crear GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.version }}
+          name: Enmascarador de Datos ${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          files: dist/*
+          body: |
+            ## Enmascarador de Datos en BD ${{ steps.version.outputs.version }}
+
+            - **WAR** para Apache Tomcat 10.1 (Java 17): `enmascarador-${{ steps.version.outputs.version }}.war`
+            - **Imagen Docker:** `ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}`
+            - **Reporte de pruebas JUnit:** `reporte-pruebas-${{ steps.version.outputs.version }}.zip`
+            - Commit: ${{ github.sha }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Nombre de la imagen
+        id: imagen
+        run: echo "nombre=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Publicar imagen en GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ steps.imagen.outputs.nombre }}:${{ steps.version.outputs.version }}
+            ${{ steps.imagen.outputs.nombre }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Resumen
+        run: |
+          {
+            echo "## 📦 Release ${{ steps.version.outputs.version }}"
+            echo ""
+            echo "- Release: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ steps.version.outputs.version }}"
+            echo "- Imagen: \`${{ steps.imagen.outputs.nombre }}:${{ steps.version.outputs.version }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Despliegue en Azure App Service
+    needs: release
+    runs-on: ubuntu-latest
+    environment:
+      name: produccion
+      url: ${{ steps.deploy.outputs.url }}
+    env:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+    steps:
+      - name: Verificar secretos
+        id: check
+        run: |
+          if [ -n "$AZURE_CREDENTIALS" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Falta AZURE_CREDENTIALS. Se omite el despliegue (el release sí se creó)."
+          fi
+
+      - uses: actions/download-artifact@v4
+        if: steps.check.outputs.ok == 'true'
+        with:
+          name: war
+          path: dist
+
+      - uses: azure/login@v2
+        if: steps.check.outputs.ok == 'true'
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Desplegar WAR
+        id: deploy
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          APP="${PREFIJO}-web"
+          RG="${PREFIJO}-rg"
+          az webapp show -g "$RG" -n "$APP" -o none \
+            || { echo "::error::No existe $APP. Ejecute primero 'Infraestructura (Terraform)' con la acción apply."; exit 1; }
+          az webapp deploy -g "$RG" -n "$APP" --src-path dist/enmascarador.war --type war --async false
+          echo "url=https://$(az webapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)" >> "$GITHUB_OUTPUT"
+
+      - name: Comprobar /health
+        if: steps.check.outputs.ok == 'true'
+        run: |
+          URL="${{ steps.deploy.outputs.url }}"
+          for i in $(seq 1 30); do
+            if [ "$(curl -s -o /dev/null -w '%{http_code}' "$URL/health")" = "200" ]; then
+              echo "Aplicación disponible en $URL"
+              {
+                echo "## 🚀 Despliegue ${{ needs.release.outputs.version }}"
+                echo ""
+                echo "| Campo | Valor |"
+                echo "|---|---|"
+                echo "| URL | $URL |"
+                echo "| Health check | ✅ /health respondió 200 (intento $i) |"
+                echo "| Fecha | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            echo "Esperando a la aplicación ($i/30)..."
+            sleep 10
+          done
+          echo "::error::/health no respondió 200 en 5 minutos"
+          exit 1
