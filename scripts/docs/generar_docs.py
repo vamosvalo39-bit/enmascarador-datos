@@ -182,7 +182,7 @@ def main():
     bloque += diccionario(cat) + [""] + diagrama_er(cat) + [""] + diagramas_clases(clases)
     bloque += ["### Diagrama de componentes", "", "![Diagrama de componentes](docs/diagramas/svg/componentes.svg)", "",
                "### Diagrama de despliegue", "",
-               "![Diagrama de despliegue en Azure](docs/diagramas/svg/despliegue_azure.svg)", "",
+               "![Diagrama de despliegue en Railway](docs/diagramas/svg/despliegue.svg)", "",
                "Otros diagramas UML (casos de uso, secuencia, actividad, paquetes): [`docs/diagramas/svg`](docs/diagramas/svg).",
                "", FIN]
 

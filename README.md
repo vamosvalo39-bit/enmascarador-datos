@@ -60,9 +60,9 @@ src/main/java/pe/edu/upt/enmascarador/
 src/main/webapp/WEB-INF/views/   LoginView, ConnectionConfigView, SchemaMappingView, DryRunPreviewView,
                                  ExecutionView, JobProgressView, AuditReportView… (JSP)
 docs/sql/        BD demo FinanTech para MySQL, PostgreSQL y SQLite
-infra/           Terraform (Azure App Service + PostgreSQL Flexible Server) y pruebas (tests/*.tftest.hcl)
+infra/           Terraform (Railway: servicio web + PostgreSQL 16), pruebas (tests/*.tftest.hcl) y costos.json
 liquibase/       Changelog de la BD interna: tablas, índices, restricciones, comentarios y vistas de uso
-scripts/         backup/ (backup.sh, restore.sh), docs/ (generador del README), ci/ (firewall de Azure)
+scripts/         backup/ (backup.sh, restore.sh), docs/ (generador del README), costos/, ci/ (estado de Terraform)
 .github/workflows/  Automatizaciones de CI/CD (ver «Automatización con GitHub Actions»)
 FD01 … FD06      Informes del proyecto en la raíz (FD01 factibilidad y FD02 visión en .docx y .md, FD03 v3.3,
                  FD04 arquitectura, FD05 informe final, FD06 propuesta)
@@ -133,49 +133,45 @@ Probamos sobre la misma BD FinanTech **SQL Server Dynamic Data Masking** (Micros
 
 ## Automatización con GitHub Actions
 
+La aplicación se despliega en **Railway**. Toda la infraestructura (proyecto, servicio web, PostgreSQL 16 con volumen,
+dominio público y proxy TCP) se crea con **Terraform** y se despliega con **GitHub Actions**:
+
 | Workflow | Qué hace | Reporte |
 |---|---|---|
-| [`infra.yml`](.github/workflows/infra.yml) | Terraform en Azure: `fmt`, `validate`, **`terraform test` (8 casos)** y Checkov; `plan` en cada push y `apply` / `destroy` manual | Pruebas superadas (JUnit) y **costos con Infracost** |
-| [`liquibase.yml`](.github/workflows/liquibase.yml) | Crea los objetos de la BD interna con Liquibase: `validate`, `update`, prueba de `rollback`, `history`, `db-doc`; luego aplica en Azure | Changesets ejecutados y documentación de la BD |
-| [`backup.yml`](.github/workflows/backup.yml) | Backup diario con `pg_dump` (rotación GFS: 7 / 35 / 90 días), cifrado opcional y **restauración verificada** | Tamaño, SHA-256 y filas por tabla restauradas |
-| [`release.yml`](.github/workflows/release.yml) | Maven `verify` (24 pruebas), **GitHub Release** con el WAR, imagen en GHCR y **despliegue en el App Service** con verificación de `/health` | Pruebas JUnit y URL desplegada |
+| [`infra.yml`](.github/workflows/infra.yml) | Terraform en Railway: `fmt`, `validate`, TFLint y **`terraform test` (9 casos)**; `plan` en cada push y `apply` / `destroy` manual. El estado se guarda cifrado en la rama `tfstate` | Pruebas superadas (JUnit) y **costos mensuales con los precios de Railway** |
+| [`liquibase.yml`](.github/workflows/liquibase.yml) | Crea los objetos de la BD interna con Liquibase: `validate`, `update`, prueba de `rollback`, `history`, `db-doc`; luego aplica en el PostgreSQL de Railway | Changesets ejecutados y documentación de la BD |
+| [`backup.yml`](.github/workflows/backup.yml) | Backup diario con `pg_dump` del PostgreSQL de Railway (rotación GFS: 7 / 35 / 90 días), cifrado opcional y **restauración verificada** | Tamaño, SHA-256 y filas por tabla restauradas |
+| [`release.yml`](.github/workflows/release.yml) | Maven `verify` (24 pruebas), **GitHub Release** con el WAR, imagen en GHCR y **despliegue en Railway** (`railway up`) con verificación de `/health` | Pruebas JUnit y URL desplegada |
 | [`docs.yml`](.github/workflows/docs.yml) | Genera en este README el diccionario de datos, el diagrama ER, los diagramas de clases, componentes y despliegue | Commit automático del README |
 | [`pages.yml`](.github/workflows/pages.yml) | Publica el Javadoc (clases, métodos y propiedades) en **GitHub Pages** | Sitio de documentación técnica |
 
 Cada reporte aparece en el resumen de la ejecución (pestaña **Actions**) y como artifact descargable. Sin secretos, los
-workflows ejecutan igualmente sus pruebas y reportes (backup en modo demo) y omiten solo los pasos en Azure.
+workflows ejecutan igualmente sus pruebas y reportes (backup en modo demo) y omiten solo los pasos en Railway.
 
 ### Configuración (una sola vez)
 
-1. Cree un *service principal* y guarde su JSON en el secreto `AZURE_CREDENTIALS`:
+1. En Railway cree un token en **Account Settings → Tokens** (token de cuenta o de workspace, no de proyecto).
+2. En GitHub (**Settings → Secrets and variables → Actions**) defina los secretos:
 
-   ```bash
-   az ad sp create-for-rbac --name enmascarador-gh --role Contributor --scopes /subscriptions/<id-suscripcion> --json-auth
-   ```
+   | Secreto | Valor |
+   |---|---|
+   | `RAILWAY_TOKEN` | El token del paso 1 |
+   | `TF_STATE_PASSPHRASE` | Clave larga para cifrar el estado de Terraform |
+   | `DB_ADMIN_USER` / `DB_ADMIN_PASSWORD` | Usuario y contraseña (≥ 12 caracteres) del PostgreSQL de Railway |
+   | `MASKING_MASTER_SALT` | Semilla secreta (≥ 16 caracteres), p. ej. `openssl rand -base64 32`. **No la cambie ni la publique** |
+   | `ADMIN_PASSWORD` | Contraseña inicial del usuario `admin` |
+   | `BACKUP_ENCRYPTION_KEY` | Opcional: cifra los backups con GPG |
 
-2. Defina los secretos `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD`, `MASKING_MASTER_SALT`, `ADMIN_PASSWORD`,
-   `INFRACOST_API_KEY` (gratis en dashboard.infracost.io) y, opcionalmente, `BACKUP_ENCRYPTION_KEY`.
-3. Opcional: variables `AZURE_PREFIX` (por defecto `enmascarador-g9`) y `AZURE_LOCATION` (por defecto `eastus2`).
-4. En **Settings → Pages** elija como origen **GitHub Actions**.
-5. Ejecute en orden: **Infraestructura (Terraform)** con `apply` → **Base de datos (Liquibase)** → **Release y despliegue**.
+3. En **Settings → Pages** elija como origen **GitHub Actions**.
+4. Ejecute en orden: **Infraestructura (Terraform)** con `apply` → **Base de datos (Liquibase)** → **Release y despliegue**.
+   La app queda en `https://enmascarador-g9.up.railway.app` (el subdominio se cambia con la variable `subdominio`).
    Para no consumir crédito, al terminar ejecute **Infraestructura** con `destroy`.
 
-## Despliegue en Railway
+### Costos
 
-1. Suba el repositorio a GitHub y cree en Railway un proyecto **Deploy from GitHub repo**. Railway detecta el `Dockerfile`
-   y el archivo `railway.json`, que configura el *healthcheck* en `/health`.
-2. Agregue un servicio **PostgreSQL** al proyecto. La aplicación usa automáticamente la variable `DATABASE_URL` para su BD interna.
-3. En **Variables** del servicio web defina las siguientes:
-
-   | Variable | Valor |
-   |---|---|
-   | `MASKING_MASTER_SALT` | Cadena aleatoria larga (p. ej. salida de `openssl rand -base64 32`). **No la cambie ni la publique.** |
-   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (referencia al servicio PostgreSQL) |
-   | `ADMIN_PASSWORD` | Contraseña inicial del usuario `admin` |
-   | `SEED_DEMO_USERS` | `true` para la demo (crea `desarrollador` y `auditor`); `false` en un entorno real |
-
-4. Opcional: monte un **Volume** en `/data` para conservar la BD demo y los logs entre despliegues.
-5. En **Settings → Networking** genere el dominio público.
+Infracost no soporta Railway, así que [`scripts/costos/railway_costos.py`](scripts/costos/railway_costos.py) calcula
+el costo mensual con los recursos de `infra/main.tf`, los precios de lista de Railway y el consumo estimado de
+[`infra/costos.json`](infra/costos.json). Con los valores actuales, el plan Hobby cuesta unos **USD 8,65 al mes**.
 
 ### Variables de entorno
 

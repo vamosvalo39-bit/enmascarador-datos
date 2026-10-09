@@ -1,26 +1,47 @@
 @startuml despliegue
 !pragma layout smetana
 skinparam shadowing false
-title Diagrama de Despliegue - Railway (nube)
+title Diagrama de Despliegue - Railway (aprovisionado con Terraform)
 node "PC del usuario" as pc {
-  artifact "Navegador web\n(Chrome / Edge / Firefox)" as nav
+  artifact "Navegador web" as nav
 }
-cloud "Railway" {
-  node "Servicio web (contenedor Docker)" as web {
-    node "Apache Tomcat 10.1\nJRE 17 (Temurin)" as tomcat {
+cloud "GitHub" {
+  node "GitHub Actions" as gha {
+    artifact "infra.yml\n(Terraform + costos)" as wfi
+    artifact "liquibase.yml" as wfl
+    artifact "backup.yml\n(pg_dump diario, GFS)" as wfb
+    artifact "release.yml\n(Maven, Release, railway up)" as wfr
+  }
+  artifact "Rama tfstate\n(estado cifrado)" as st
+  artifact "Artifacts\n(backups, reportes)" as art
+}
+cloud "Railway (proyecto enmascarador-g9, entorno production)" {
+  node "Servicio enmascarador-web\n(contenedor Docker)" as web {
+    node "Apache Tomcat 10.1\nJRE 17" as tomcat {
       artifact "ROOT.war\n(enmascarador)" as war
     }
-    folder "/data (volumen opcional)" as data
-    folder "/tmp/enmascarador\n(uploads, outputs)" as tmp
   }
-  database "PostgreSQL\n(BD interna)" as pg
+  node "Servicio postgres\n(PostgreSQL 16 con SSL)" as pgn {
+    database "enmascarador_app\n(BD interna)" as pg
+    folder "Volumen postgres-data" as vol
+  }
+  artifact "Dominio público\nenmascarador-g9.up.railway.app" as dom
+  artifact "Proxy TCP\n(*.proxy.rlwy.net)" as proxy
 }
-database "BD origen\n(MySQL / PostgreSQL)" as src
-database "BD destino de pruebas\n(MySQL / PostgreSQL)" as dst
-nav --> war : HTTPS 443
-war --> pg : JDBC 5432 (red privada)
+database "BD origen\n(MySQL / PostgreSQL / SQLite)" as src
+database "BD destino de pruebas" as dst
+nav --> dom : HTTPS 443
+dom --> war
+war --> pg : JDBC 5432\n(red privada postgres.railway.internal)
+pg --> vol
 war --> src : JDBC solo lectura
 war --> dst : JDBC executeBatch
-war --> data : BD demo SQLite, logs
-war --> tmp : archivos efímeros
+wfi ..> web : terraform apply
+wfi ..> pgn : terraform apply
+wfi ..> st : guarda estado
+wfl ..> proxy : liquibase update (SSL)
+wfb ..> proxy : pg_dump (SSL)
+proxy --> pg
+wfb ..> art : backup verificado
+wfr ..> web : railway up
 @enduml
