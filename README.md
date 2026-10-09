@@ -1,5 +1,7 @@
 # Enmascarador de Datos en BD
 
+[![Infraestructura](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml) [![Liquibase](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml) [![Backup](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml) [![Release](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml) [![Documentación](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml) [![Pages](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml)
+
 Aplicación web que transforma datos sensibles almacenados en bases de datos relacionales (**MySQL, PostgreSQL y SQLite**)
 en datos ficticios pero funcionalmente equivalentes, para usarlos en desarrollo, pruebas y capacitación sin exponer
 información personal (Ley N.° 29733).
@@ -58,6 +60,10 @@ src/main/java/pe/edu/upt/enmascarador/
 src/main/webapp/WEB-INF/views/   LoginView, ConnectionConfigView, SchemaMappingView, DryRunPreviewView,
                                  ExecutionView, JobProgressView, AuditReportView… (JSP)
 docs/sql/        BD demo FinanTech para MySQL, PostgreSQL y SQLite
+infra/           Terraform (Azure App Service + PostgreSQL Flexible Server) y pruebas (tests/*.tftest.hcl)
+liquibase/       Changelog de la BD interna: tablas, índices, restricciones, comentarios y vistas de uso
+scripts/         backup/ (backup.sh, restore.sh), docs/ (generador del README), ci/ (firewall de Azure)
+.github/workflows/  Automatizaciones de CI/CD (ver «Automatización con GitHub Actions»)
 FD01 … FD06      Informes del proyecto en la raíz (FD01 factibilidad y FD02 visión en .docx y .md, FD03 v3.3,
                  FD04 arquitectura, FD05 informe final, FD06 propuesta)
 docs/diagramas/  Diagramas UML en PlantUML (.puml) y sus imágenes (png/)
@@ -107,9 +113,52 @@ docker compose up --build
 mvnw.cmd test
 ```
 
-Las 23 pruebas cubren lo siguiente: FF1 sin colisiones (20 000 DNI), Luhn, dígito verificador del DNI, determinismo entre
+Las 24 pruebas cubren lo siguiente: FF1 sin colisiones (20 000 DNI), Luhn, dígito verificador del DNI, determinismo entre
 instancias, rango de la ofuscación, mezcla que conserva los valores, detección automática, reglas RN03 y RN04,
 propagación por FK, Dry Run y un pipeline completo sobre la BD demo (0 huérfanos y ≥ 10 000 registros por minuto).
+
+## Benchmark frente a productos similares
+
+Probamos sobre la misma BD FinanTech **SQL Server Dynamic Data Masking** (Microsoft) y **PostgreSQL Anonymizer**
+(Dalibo). Resultados y scripts reproducibles en [`docs/benchmark`](docs/benchmark/README.md):
+
+| | SQL Server DDM | PostgreSQL Anonymizer | **Enmascarador** |
+|---|---|---|---|
+| Dato real fuera de la copia | ❌ Sigue en la BD (DNI reconstruido en 44 consultas) | ✅ | ✅ |
+| Columnas sensibles detectadas automáticamente | 0 | 2 (solo `email`) | **28** |
+| Cuentas huérfanas tras enmascarar | — | 1 500 / 1 500 (hubo que quitar la FK) | **0** |
+| Tarjetas con Luhn válido y BIN conservado | No (`XXXXXX`) | ≈ 57 % Luhn · 0 % BIN | **100 % · 100 %** |
+| Datos falsos en español | — | No soportado | **Sí** |
+| Motores | SQL Server | PostgreSQL | **MySQL, PostgreSQL, SQLite** |
+
+## Automatización con GitHub Actions
+
+| Workflow | Qué hace | Reporte |
+|---|---|---|
+| [`infra.yml`](.github/workflows/infra.yml) | Terraform en Azure: `fmt`, `validate`, **`terraform test` (8 casos)** y Checkov; `plan` en cada push y `apply` / `destroy` manual | Pruebas superadas (JUnit) y **costos con Infracost** |
+| [`liquibase.yml`](.github/workflows/liquibase.yml) | Crea los objetos de la BD interna con Liquibase: `validate`, `update`, prueba de `rollback`, `history`, `db-doc`; luego aplica en Azure | Changesets ejecutados y documentación de la BD |
+| [`backup.yml`](.github/workflows/backup.yml) | Backup diario con `pg_dump` (rotación GFS: 7 / 35 / 90 días), cifrado opcional y **restauración verificada** | Tamaño, SHA-256 y filas por tabla restauradas |
+| [`release.yml`](.github/workflows/release.yml) | Maven `verify` (24 pruebas), **GitHub Release** con el WAR, imagen en GHCR y **despliegue en el App Service** con verificación de `/health` | Pruebas JUnit y URL desplegada |
+| [`docs.yml`](.github/workflows/docs.yml) | Genera en este README el diccionario de datos, el diagrama ER, los diagramas de clases, componentes y despliegue | Commit automático del README |
+| [`pages.yml`](.github/workflows/pages.yml) | Publica el Javadoc (clases, métodos y propiedades) en **GitHub Pages** | Sitio de documentación técnica |
+
+Cada reporte aparece en el resumen de la ejecución (pestaña **Actions**) y como artifact descargable. Sin secretos, los
+workflows ejecutan igualmente sus pruebas y reportes (backup en modo demo) y omiten solo los pasos en Azure.
+
+### Configuración (una sola vez)
+
+1. Cree un *service principal* y guarde su JSON en el secreto `AZURE_CREDENTIALS`:
+
+   ```bash
+   az ad sp create-for-rbac --name enmascarador-gh --role Contributor --scopes /subscriptions/<id-suscripcion> --json-auth
+   ```
+
+2. Defina los secretos `DB_ADMIN_USER`, `DB_ADMIN_PASSWORD`, `MASKING_MASTER_SALT`, `ADMIN_PASSWORD`,
+   `INFRACOST_API_KEY` (gratis en dashboard.infracost.io) y, opcionalmente, `BACKUP_ENCRYPTION_KEY`.
+3. Opcional: variables `AZURE_PREFIX` (por defecto `enmascarador-g9`) y `AZURE_LOCATION` (por defecto `eastus2`).
+4. En **Settings → Pages** elija como origen **GitHub Actions**.
+5. Ejecute en orden: **Infraestructura (Terraform)** con `apply` → **Base de datos (Liquibase)** → **Release y despliegue**.
+   Para no consumir crédito, al terminar ejecute **Infraestructura** con `destroy`.
 
 ## Despliegue en Railway
 
@@ -150,3 +199,6 @@ propagación por FK, Dry Run y un pipeline completo sobre la BD demo (0 huérfan
 - En los reportes CSV se neutralizan las fórmulas.
 - **Limitación conocida:** el enmascaramiento determinista conserva la distribución de frecuencias de los valores y, si la
   semilla se filtra, es posible recalcular la correspondencia. Proteja `MASKING_MASTER_SALT`.
+
+<!-- DOCS-AUTO:INICIO -->
+<!-- DOCS-AUTO:FIN -->
