@@ -1,18 +1,16 @@
 # ==================================================================
-# infra.yml — Infraestructura en Azure con Terraform
+# infra.yml — Infraestructura en Railway con Terraform
 # ------------------------------------------------------------------
-#  1. pruebas      fmt, validate, terraform test (8 casos, proveedor simulado) y Checkov.
+#  1. pruebas      fmt, validate, TFLint y terraform test (9 casos, proveedor simulado).
 #                  No necesita secretos: siempre genera el reporte de pruebas.
-#  2. costos       Infracost: reporte de costos mensuales (necesita INFRACOST_API_KEY).
-#  3. aprovisionar plan en cada push; apply / destroy desde "Run workflow".
+#  2. costos       Reporte de costos mensual con los precios de Railway (Infracost no soporta Railway).
+#  3. aprovisionar plan en cada push; apply / destroy desde "Run workflow". El estado de Terraform se guarda
+#                  cifrado (GPG AES-256) en la rama "tfstate" (scripts/ci/tfstate.sh).
 #
 #  Secretos (Settings -> Secrets and variables -> Actions):
-#    AZURE_CREDENTIALS    JSON del service principal:
-#                         az ad sp create-for-rbac --name enmascarador-gh --role Contributor \
-#                           --scopes /subscriptions/<id> --json-auth
+#    RAILWAY_TOKEN         token de cuenta o de workspace (railway.com -> Account Settings -> Tokens)
+#    TF_STATE_PASSPHRASE   clave para cifrar el estado de Terraform
 #    DB_ADMIN_USER, DB_ADMIN_PASSWORD, MASKING_MASTER_SALT, ADMIN_PASSWORD
-#    INFRACOST_API_KEY    (gratis en https://dashboard.infracost.io)
-#  Variables opcionales: AZURE_PREFIX (enmascarador-g9), AZURE_LOCATION (eastus2)
 # ==================================================================
 name: Infraestructura (Terraform)
 
@@ -21,6 +19,7 @@ on:
     branches: [main]
     paths:
       - 'infra/**'
+      - 'scripts/costos/**'
       - '.github/workflows/infra.yml'
   pull_request:
     paths:
@@ -43,8 +42,6 @@ concurrency:
 env:
   TF_VERSION: '1.13.3'
   TF_IN_AUTOMATION: 'true'
-  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
-  LOCATION: ${{ vars.AZURE_LOCATION || 'eastus2' }}
 
 jobs:
   pruebas:
@@ -61,6 +58,8 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
+      - uses: terraform-linters/setup-tflint@v4
+
       - name: Formato (terraform fmt)
         id: fmt
         run: terraform fmt -check -recursive -diff
@@ -72,32 +71,31 @@ jobs:
         id: validate
         run: terraform validate -no-color
 
+      - name: Análisis estático (TFLint)
+        id: tflint
+        run: |
+          set -o pipefail
+          tflint --init
+          tflint --format compact | tee tflint.txt
+
       - name: Pruebas (terraform test)
         id: test
         run: |
           set -o pipefail
           terraform test -no-color -junit-xml=terraform-test.xml | tee terraform-test.txt
 
-      - name: Análisis de seguridad (Checkov)
-        id: checkov
-        if: always()
-        run: |
-          pipx install checkov >/dev/null 2>&1
-          checkov -d . --framework terraform --compact --quiet --soft-fail \
-            -o cli -o junitxml --output-file-path console,checkov.xml | tee checkov.txt
-
       - name: Reporte de pruebas
         if: always()
         run: |
           {
-            echo "## 🧪 Reporte de pruebas de la infraestructura"
+            echo "## 🧪 Reporte de pruebas de la infraestructura (Railway)"
             echo ""
             echo "| Verificación | Resultado |"
             echo "|---|---|"
             echo "| terraform fmt | ${{ steps.fmt.outcome == 'success' && '✅' || '❌' }} ${{ steps.fmt.outcome }} |"
             echo "| terraform validate | ${{ steps.validate.outcome == 'success' && '✅' || '❌' }} ${{ steps.validate.outcome }} |"
+            echo "| TFLint | ${{ steps.tflint.outcome == 'success' && '✅' || '❌' }} ${{ steps.tflint.outcome }} |"
             echo "| terraform test | ${{ steps.test.outcome == 'success' && '✅' || '❌' }} ${{ steps.test.outcome }} |"
-            echo "| Checkov (informativo) | ${{ steps.checkov.outcome }} |"
             echo ""
             echo "### Casos de terraform test"
             echo ""
@@ -109,13 +107,6 @@ jobs:
               echo ""
               echo "**$(grep -E '^(Success|Failure)!' terraform-test.txt)**"
             fi
-            if [ -f checkov.txt ]; then
-              echo ""
-              echo "### Checkov"
-              echo '```'
-              grep -E 'Passed checks|Failed checks|Check: ' checkov.txt | head -60
-              echo '```'
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Subir reportes de pruebas
@@ -126,75 +117,42 @@ jobs:
           path: |
             infra/terraform-test.xml
             infra/terraform-test.txt
-            infra/checkov.xml
-            infra/checkov.txt
+            infra/tflint.txt
           if-no-files-found: ignore
 
   costos:
-    name: Reporte de costos (Infracost)
+    name: Reporte de costos (Railway)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Verificar INFRACOST_API_KEY
-        id: key
-        env:
-          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
-        run: |
-          if [ -n "$INFRACOST_API_KEY" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Falta el secreto INFRACOST_API_KEY. Se omite el reporte de costos."
-            echo "⚠️ Falta el secreto INFRACOST_API_KEY: no se generó el reporte de costos." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      - uses: infracost/actions/setup@v3
-        if: steps.key.outputs.ok == 'true'
-        with:
-          api-key: ${{ secrets.INFRACOST_API_KEY }}
-
       - name: Calcular costos
-        if: steps.key.outputs.ok == 'true'
         run: |
-          infracost breakdown --path infra \
-            --terraform-var "subscription_id=00000000-0000-0000-0000-000000000000" \
-            --terraform-var "prefijo=${PREFIJO}" --terraform-var "location=${LOCATION}" \
-            --format json --out-file infracost.json
-          infracost output --path infracost.json --format table --out-file infracost.txt
-          infracost output --path infracost.json --format html --out-file infracost-report.html
-          {
-            echo "## 💰 Reporte de costos (Infracost)"
-            echo ""
-            echo "Región **${LOCATION}** · precios de lista de Azure en USD. Azure for Students cubre B1ms de PostgreSQL 12 meses."
-            echo ""
-            echo "| Costo mensual estimado | Costo anual estimado |"
-            echo "|---|---|"
-            jq -r '"| USD \(.totalMonthlyCost | tonumber | . * 100 | round / 100) | USD \(.totalMonthlyCost | tonumber | . * 12 * 100 | round / 100) |"' infracost.json
-            echo ""
-            echo '```'
-            cat infracost.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p reporte-costos
+          python3 scripts/costos/railway_costos.py infra/main.tf infra/costos.json \
+            reporte-costos/costos.md reporte-costos/costos.json
+          cat reporte-costos/costos.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Subir reporte de costos
-        if: steps.key.outputs.ok == 'true'
         uses: actions/upload-artifact@v4
         with:
-          name: reporte-costos-infracost
-          path: |
-            infracost.json
-            infracost.txt
-            infracost-report.html
+          name: reporte-costos-railway
+          path: reporte-costos/
 
   aprovisionar:
     name: Terraform ${{ inputs.accion || 'plan' }}
     needs: pruebas
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # guardar el estado cifrado en la rama tfstate
     defaults:
       run:
         working-directory: infra
     env:
-      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       TF_VAR_db_admin_user: ${{ secrets.DB_ADMIN_USER }}
       TF_VAR_db_admin_password: ${{ secrets.DB_ADMIN_PASSWORD }}
       TF_VAR_masking_master_salt: ${{ secrets.MASKING_MASTER_SALT }}
@@ -204,12 +162,12 @@ jobs:
         id: check
         working-directory: .
         run: |
-          if [ -n "$AZURE_CREDENTIALS" ] && [ -n "$TF_VAR_db_admin_user" ] && [ -n "$TF_VAR_db_admin_password" ] \
-             && [ -n "$TF_VAR_masking_master_salt" ] && [ -n "$TF_VAR_admin_password" ]; then
+          if [ -n "$RAILWAY_TOKEN" ] && [ -n "$TF_STATE_PASSPHRASE" ] && [ -n "$TF_VAR_db_admin_user" ] \
+             && [ -n "$TF_VAR_db_admin_password" ] && [ -n "$TF_VAR_masking_master_salt" ] && [ -n "$TF_VAR_admin_password" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Faltan secretos (AZURE_CREDENTIALS, DB_ADMIN_USER, DB_ADMIN_PASSWORD, MASKING_MASTER_SALT, ADMIN_PASSWORD). Se omite Terraform en Azure."
+            echo "::warning::Faltan secretos (RAILWAY_TOKEN, TF_STATE_PASSPHRASE, DB_ADMIN_USER, DB_ADMIN_PASSWORD, MASKING_MASTER_SALT, ADMIN_PASSWORD). Se omite Terraform en Railway."
           fi
 
       - uses: actions/checkout@v4
@@ -221,49 +179,13 @@ jobs:
           terraform_version: ${{ env.TF_VERSION }}
           terraform_wrapper: false
 
-      - uses: azure/login@v2
+      - name: Recuperar el estado cifrado
         if: steps.check.outputs.ok == 'true'
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Credenciales de Terraform y backend de estado
-        if: steps.check.outputs.ok == 'true'
-        run: |
-          SUB=$(jq -r .subscriptionId <<< "$AZURE_CREDENTIALS")
-          {
-            echo "ARM_CLIENT_ID=$(jq -r .clientId <<< "$AZURE_CREDENTIALS")"
-            echo "ARM_CLIENT_SECRET=$(jq -r .clientSecret <<< "$AZURE_CREDENTIALS")"
-            echo "ARM_TENANT_ID=$(jq -r .tenantId <<< "$AZURE_CREDENTIALS")"
-            echo "ARM_SUBSCRIPTION_ID=$SUB"
-            echo "TF_VAR_subscription_id=$SUB"
-            echo "TF_VAR_prefijo=$PREFIJO"
-            echo "TF_VAR_location=$LOCATION"
-          } >> "$GITHUB_ENV"
-          echo "::add-mask::$(jq -r .clientSecret <<< "$AZURE_CREDENTIALS")"
-
-          # Cuenta de almacenamiento para el estado (idempotente: se crea solo la primera vez)
-          STATE_RG="${PREFIJO}-tfstate-rg"
-          STATE_SA="tfst$(echo -n "${SUB}${PREFIJO}" | sha256sum | cut -c1-16)"
-          az group create -n "$STATE_RG" -l "$LOCATION" -o none
-          az storage account show -n "$STATE_SA" -g "$STATE_RG" -o none 2>/dev/null || \
-            az storage account create -n "$STATE_SA" -g "$STATE_RG" -l "$LOCATION" \
-              --sku Standard_LRS --min-tls-version TLS1_2 --allow-blob-public-access false -o none
-          KEY=$(az storage account keys list -n "$STATE_SA" -g "$STATE_RG" --query '[0].value' -o tsv)
-          echo "::add-mask::$KEY"
-          az storage container create -n tfstate --account-name "$STATE_SA" --account-key "$KEY" -o none
-          {
-            echo "STATE_RG=$STATE_RG"
-            echo "STATE_SA=$STATE_SA"
-          } >> "$GITHUB_ENV"
+        run: bash ../scripts/ci/tfstate.sh bajar terraform.tfstate
 
       - name: Terraform init
         if: steps.check.outputs.ok == 'true'
-        run: |
-          terraform init -input=false \
-            -backend-config="resource_group_name=$STATE_RG" \
-            -backend-config="storage_account_name=$STATE_SA" \
-            -backend-config="container_name=tfstate" \
-            -backend-config="key=enmascarador.tfstate"
+        run: terraform init -input=false
 
       - name: Terraform plan
         if: steps.check.outputs.ok == 'true'
@@ -282,14 +204,19 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Terraform apply / destroy
+        id: apply
         if: steps.check.outputs.ok == 'true' && (inputs.accion == 'apply' || inputs.accion == 'destroy')
         run: terraform apply -input=false -auto-approve main.tfplan
+
+      - name: Guardar el estado cifrado
+        if: always() && steps.apply.outcome != 'skipped' && steps.check.outputs.ok == 'true'
+        run: bash ../scripts/ci/tfstate.sh subir terraform.tfstate
 
       - name: Salidas
         if: steps.check.outputs.ok == 'true' && inputs.accion == 'apply'
         run: |
           {
-            echo "## 🚀 Infraestructura aprovisionada"
+            echo "## 🚀 Infraestructura aprovisionada en Railway"
             echo ""
             echo "| Recurso | Valor |"
             echo "|---|---|"
