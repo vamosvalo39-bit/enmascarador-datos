@@ -4,7 +4,7 @@
 #  1. verificar  PostgreSQL 16 temporal: validate -> update-sql -> update -> rollback/update
 #                (prueba de reversión) -> history -> verificación de objetos -> db-doc.
 #                No necesita secretos: siempre genera el reporte de ejecuciones.
-#  2. azure      Aplica los mismos changesets en el PostgreSQL de Azure (si hay secretos).
+#  2. railway    Aplica los mismos changesets en el PostgreSQL de Railway (si hay secretos).
 # ==================================================================
 name: Base de datos (Liquibase)
 
@@ -24,7 +24,6 @@ permissions:
 
 env:
   LIQUIBASE_IMAGE: liquibase/liquibase:4.33.0
-  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
 
 jobs:
   verificar:
@@ -147,42 +146,37 @@ jobs:
           name: reporte-liquibase
           path: reporte/
 
-  azure:
-    name: Aplicar en PostgreSQL de Azure
+  railway:
+    name: Aplicar en PostgreSQL de Railway
     needs: verificar
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     env:
-      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
       LB_USER: ${{ secrets.DB_ADMIN_USER }}
       LB_PASS: ${{ secrets.DB_ADMIN_PASSWORD }}
     steps:
       - name: Verificar secretos
         id: check
         run: |
-          if [ -n "$AZURE_CREDENTIALS" ] && [ -n "$LB_USER" ] && [ -n "$LB_PASS" ]; then
+          if [ -n "$TF_STATE_PASSPHRASE" ] && [ -n "$LB_USER" ] && [ -n "$LB_PASS" ]; then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Faltan secretos (AZURE_CREDENTIALS, DB_ADMIN_USER, DB_ADMIN_PASSWORD). Solo se verificó en la BD temporal."
+            echo "::warning::Faltan secretos (TF_STATE_PASSPHRASE, DB_ADMIN_USER, DB_ADMIN_PASSWORD). Solo se verificó en la BD temporal."
           fi
 
       - uses: actions/checkout@v4
         if: steps.check.outputs.ok == 'true'
 
-      - uses: azure/login@v2
+      - name: Leer la conexión de Railway (salidas de Terraform)
         if: steps.check.outputs.ok == 'true'
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+        run: bash scripts/ci/railway-salidas.sh
 
-      - name: Abrir firewall para el runner
-        if: steps.check.outputs.ok == 'true'
-        run: bash scripts/ci/pg-firewall.sh abrir
-
-      - name: update e history en Azure
+      - name: update e history en Railway
         if: steps.check.outputs.ok == 'true'
         run: |
-          LB_URL="jdbc:postgresql://${PREFIJO}-pg.postgres.database.azure.com:5432/enmascarador_app?sslmode=require"
+          LB_URL="jdbc:postgresql://${RW_DB_HOST}:${RW_DB_PORT}/${RW_DB_NAME}?sslmode=require"
           for CMD in update history; do
             docker run --rm \
               -v "$GITHUB_WORKSPACE/liquibase/changelog:/liquibase/changelog" \
@@ -195,12 +189,8 @@ jobs:
               "$LIQUIBASE_IMAGE" $CMD | tee "lb-$CMD.txt"
           done
           {
-            echo "## ☁️ Liquibase en Azure (${PREFIJO}-pg)"
+            echo "## ☁️ Liquibase en Railway (${RW_DB_NAME})"
             echo '```'
             cat lb-history.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Cerrar firewall
-        if: always() && steps.check.outputs.ok == 'true'
-        run: bash scripts/ci/pg-firewall.sh cerrar

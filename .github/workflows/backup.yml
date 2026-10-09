@@ -2,19 +2,20 @@
 # backup.yml — Estrategia de copias de seguridad de la BD interna
 # ------------------------------------------------------------------
 #  Estrategia (3 niveles):
-#   1. Azure PostgreSQL Flexible: backups automáticos con restauración a un punto en el tiempo
-#      (PITR), retención de 7 días (definida en infra/main.tf).
-#   2. Este workflow: backup lógico completo con pg_dump todos los días a las 03:00 hora de Perú,
+#   1. Backup lógico completo con pg_dump del PostgreSQL de Railway todos los días a las 03:00 hora de Perú,
 #      con rotación tipo abuelo-padre-hijo (GFS) en los artifacts de GitHub:
 #        diario  -> se conserva 7 días
 #        semanal -> (domingos) 35 días
 #        mensual -> (día 1) 90 días
-#   3. Verificación: cada backup se restaura en un PostgreSQL temporal y se comparan las filas por tabla.
+#   2. Verificación: cada backup se restaura en un PostgreSQL temporal y se comparan las filas por tabla.
 #      ("un backup que no se ha probado restaurar no es un backup")
+#   3. Copia fuera de Railway: los backups viven en GitHub (artifacts), cifrados con GPG si se define
+#      BACKUP_ENCRYPTION_KEY. Si se pierde el proyecto de Railway, la BD se recupera con scripts/backup/restore.sh.
 #
-#  Sin secretos de Azure se ejecuta en modo DEMO sobre una BD temporal con el esquema de Liquibase
+#  Sin secretos se ejecuta en modo DEMO sobre una BD temporal con el esquema de Liquibase
 #  y datos de demostración, para que la estrategia y el reporte siempre se puedan comprobar.
-#  Secretos: AZURE_CREDENTIALS, DB_ADMIN_USER, DB_ADMIN_PASSWORD, BACKUP_ENCRYPTION_KEY (opcional)
+#  Secretos: TF_STATE_PASSPHRASE (para leer la conexión), DB_ADMIN_USER, DB_ADMIN_PASSWORD,
+#            BACKUP_ENCRYPTION_KEY (opcional)
 # ==================================================================
 name: Backup de la base de datos
 
@@ -37,7 +38,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PREFIJO: ${{ vars.AZURE_PREFIX || 'enmascarador-g9' }}
   BACKUP_DIR: backups
 
 jobs:
@@ -61,7 +61,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+      TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
       DB_ADMIN_USER: ${{ secrets.DB_ADMIN_USER }}
       DB_ADMIN_PASSWORD: ${{ secrets.DB_ADMIN_PASSWORD }}
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
@@ -71,11 +71,11 @@ jobs:
       - name: Modo y tipo de backup
         id: modo
         run: |
-          if [ -n "$AZURE_CREDENTIALS" ] && [ -n "$DB_ADMIN_USER" ] && [ -n "$DB_ADMIN_PASSWORD" ]; then
-            echo "modo=azure" >> "$GITHUB_OUTPUT"
+          if [ -n "$TF_STATE_PASSPHRASE" ] && [ -n "$DB_ADMIN_USER" ] && [ -n "$DB_ADMIN_PASSWORD" ]; then
+            echo "modo=railway" >> "$GITHUB_OUTPUT"
           else
             echo "modo=demo" >> "$GITHUB_OUTPUT"
-            echo "::notice::Sin secretos de Azure: backup en modo demo sobre una BD temporal."
+            echo "::notice::Sin secretos de Railway: backup en modo demo sobre una BD temporal."
           fi
           TIPO="${{ inputs.tipo }}"
           if [ -z "$TIPO" ] || [ "$TIPO" = "automatico" ]; then
@@ -102,32 +102,22 @@ jobs:
           done
           psql -X -q -v ON_ERROR_STOP=1 -d enmascarador_app -f scripts/backup/datos_demo.sql
 
-      - uses: azure/login@v2
-        if: steps.modo.outputs.modo == 'azure'
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
-
-      - name: Abrir firewall para el runner
-        if: steps.modo.outputs.modo == 'azure'
-        run: bash scripts/ci/pg-firewall.sh abrir
+      - name: Leer la conexión de Railway (salidas de Terraform)
+        if: steps.modo.outputs.modo == 'railway'
+        run: bash scripts/ci/railway-salidas.sh
 
       - name: Backup (scripts/backup/backup.sh)
         id: backup
         env:
           BACKUP_TIPO: ${{ steps.modo.outputs.tipo }}
-          PGDATABASE: enmascarador_app
         run: |
-          if [ "${{ steps.modo.outputs.modo }}" = "azure" ]; then
-            export PGHOST="${PREFIJO}-pg.postgres.database.azure.com" PGUSER="$DB_ADMIN_USER" \
-                   PGPASSWORD="$DB_ADMIN_PASSWORD" PGSSLMODE=require
+          if [ "${{ steps.modo.outputs.modo }}" = "railway" ]; then
+            export PGHOST="$RW_DB_HOST" PGPORT="$RW_DB_PORT" PGDATABASE="$RW_DB_NAME" \
+                   PGUSER="$DB_ADMIN_USER" PGPASSWORD="$DB_ADMIN_PASSWORD" PGSSLMODE=require
           else
-            export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres
+            export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres PGDATABASE=enmascarador_app
           fi
           bash scripts/backup/backup.sh
-
-      - name: Cerrar firewall
-        if: always() && steps.modo.outputs.modo == 'azure'
-        run: bash scripts/ci/pg-firewall.sh cerrar
 
       - name: Verificar restaurando en BD temporal
         id: verificar
@@ -171,10 +161,10 @@ jobs:
             fi
             echo ""
             echo "### Estrategia"
-            echo "- **Nivel 1:** backups automáticos de Azure PostgreSQL con PITR (7 días)."
-            echo "- **Nivel 2:** pg_dump diario con rotación GFS: diario 7 días, semanal 35 días, mensual 90 días."
-            echo "- **Nivel 3:** cada copia se restaura y se verifica automáticamente."
-            echo "- **RPO:** 24 h con pg_dump (minutos con PITR) · **RTO:** < 15 min (\`scripts/backup/restore.sh\`)."
+            echo "- **Nivel 1:** pg_dump diario del PostgreSQL de Railway con rotación GFS: diario 7 días, semanal 35 días, mensual 90 días."
+            echo "- **Nivel 2:** cada copia se restaura en una BD temporal y se verifica fila por fila."
+            echo "- **Nivel 3:** las copias se guardan fuera de Railway (GitHub), cifradas con GPG si se define la clave."
+            echo "- **RPO:** 24 h · **RTO:** < 15 min (\`scripts/backup/restore.sh\`)."
           } > "$REPORTE"
           cat "$REPORTE" >> "$GITHUB_STEP_SUMMARY"
 
