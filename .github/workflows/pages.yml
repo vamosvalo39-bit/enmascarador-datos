@@ -29,6 +29,8 @@ jobs:
   build:
     name: Generar Javadoc
     runs-on: ubuntu-latest
+    outputs:
+      pages: ${{ steps.pages.outcome }}
     steps:
       - uses: actions/checkout@v4
 
@@ -56,15 +58,32 @@ jobs:
             echo "- Alcance: clases, constructores, métodos y propiedades (incluidos privados) con código fuente enlazado"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/configure-pages@v5
+      # El Javadoc siempre queda disponible como artifact descargable, aunque Pages no esté activado
+      - uses: actions/upload-artifact@v4
+        with:
+          name: javadoc
+          path: site
+
+      # Si Pages no está activado (Settings → Pages → Source: GitHub Actions), se avisa en lugar de fallar
+      - id: pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
+
+      - name: Aviso si GitHub Pages no está activado
+        if: steps.pages.outcome != 'success'
+        run: |
+          echo "::warning::GitHub Pages no está activado. Un administrador debe elegir Settings → Pages → Source: «GitHub Actions». El Javadoc quedó en el artifact «javadoc»."
+          echo "- ⚠️ **Pages no está activado**: el Javadoc se generó y quedó en el artifact «javadoc». Se publicará en cuanto un administrador active Pages (Source: GitHub Actions)." >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-pages-artifact@v3
+        if: steps.pages.outcome == 'success'
         with:
           path: site
 
   deploy:
     name: Publicar en GitHub Pages
     needs: build
+    if: needs.build.outputs.pages == 'success'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
