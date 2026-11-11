@@ -174,6 +174,38 @@
                 <version>3.4.0</version>
             </plugin>
             <!--
+              Estándar de programación (docs/ESTANDAR_PROGRAMACION.md): Checkstyle con config/checkstyle.xml.
+              Se ejecuta en la fase validate de cada build; una violación detiene el build.
+            -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-checkstyle-plugin</artifactId>
+                <version>3.6.0</version>
+                <dependencies>
+                    <dependency>
+                        <groupId>com.puppycrawl.tools</groupId>
+                        <artifactId>checkstyle</artifactId>
+                        <version>10.21.4</version>
+                    </dependency>
+                </dependencies>
+                <configuration>
+                    <configLocation>config/checkstyle.xml</configLocation>
+                    <includeTestSourceDirectory>true</includeTestSourceDirectory>
+                    <consoleOutput>true</consoleOutput>
+                    <failOnViolation>true</failOnViolation>
+                    <violationSeverity>error</violationSeverity>
+                </configuration>
+                <executions>
+                    <execution>
+                        <id>estandar-de-programacion</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!--
               Documentación técnica (GitHub Pages):  mvnw javadoc:javadoc  → target/reports/apidocs
               show=private documenta todas las clases, métodos y propiedades, incluidos los privados.
             -->

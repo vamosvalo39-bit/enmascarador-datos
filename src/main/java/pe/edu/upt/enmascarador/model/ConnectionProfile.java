@@ -10,6 +10,7 @@ import java.nio.file.Path;
  */
 public class ConnectionProfile {
 
+    /** Tipo de conexión: BD demo, archivo SQLite subido, SQLite generada o servidor MySQL / PostgreSQL. */
     public enum Kind {
         DEMO("BD demo FinanTech (SQLite)"),
         UPLOAD("Archivo SQLite subido"),

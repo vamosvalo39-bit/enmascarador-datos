@@ -85,7 +85,8 @@ class BenchmarkComparativoTest {
 
             out.append("\n--- PASO 3. Antes y después (5 primeros clientes) ---\n");
             Map<Long, String> antes = filas(src, "SELECT id, dni || ' | ' || nombres || ' ' || apellidos || ' | ' || email FROM clientes WHERE id <= 5");
-            Map<Long, String> despues = filas(dst, "SELECT id, dni || ' | ' || nombres || ' ' || apellidos || ' | ' || email || ' | ' || telefono FROM clientes WHERE id <= 5");
+            Map<Long, String> despues = filas(dst, "SELECT id, dni || ' | ' || nombres || ' ' || apellidos || ' | ' || email"
+                    + " || ' | ' || telefono FROM clientes WHERE id <= 5");
             antes.keySet().stream().sorted().forEach(id -> out.append(String.format("  %d  %-62s ->  %s%n", id, antes.get(id), despues.get(id))));
 
             out.append("\n--- PASO 4. Formato de las tarjetas: BIN y dígito Luhn ---\n");

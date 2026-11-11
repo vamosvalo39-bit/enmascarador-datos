@@ -16,6 +16,7 @@ import java.util.UUID;
  */
 public class JobResult {
 
+    /** Estado del trabajo de enmascaramiento a lo largo de su ejecución. */
     public enum State {
         EN_COLA("En cola"),
         EN_PROCESO("En proceso"),
