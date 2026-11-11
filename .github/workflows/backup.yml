@@ -52,7 +52,8 @@ env:
 jobs:
   backup:
     name: pg_dump + verificación de restauración
-    runs-on: ubuntu-latest
+    # Ubuntu 24.04 trae PostgreSQL 16 en sus repositorios (ubuntu-latest migra a Ubuntu 26, que ya no lo incluye)
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
       # Origen en modo demo y destino de la prueba de restauración
