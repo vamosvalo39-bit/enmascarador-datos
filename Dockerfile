@@ -5,6 +5,8 @@ WORKDIR /app
 COPY pom.xml .
 RUN mvn -B -q dependency:go-offline
 COPY src ./src
+# Checkstyle (estándar de programación) se ejecuta en cada build y necesita su configuración
+COPY config ./config
 RUN mvn -B -q package -DskipTests
 
 # Etapa 2: Apache Tomcat 10.1 (Jakarta EE 10) con JRE 17
