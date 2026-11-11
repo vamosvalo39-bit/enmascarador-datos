@@ -20,6 +20,12 @@
 name: Backup de la base de datos
 
 on:
+  # También al cambiar el propio backup, para verificarlo en el momento
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/backup.yml'
+      - 'scripts/backup/**'
   schedule:
     - cron: '0 8 * * *' # 08:00 UTC = 03:00 en Perú
   workflow_dispatch:
@@ -39,6 +45,9 @@ concurrency:
 
 env:
   BACKUP_DIR: backups
+  # Versión mayor del cliente PostgreSQL: igual a la del servidor (PostgreSQL 16 en Railway y en la BD temporal).
+  # Un pg_dump más nuevo (17+) escribe «SET transaction_timeout», que PostgreSQL 16 no reconoce al restaurar.
+  PG_MAJOR: '16'
 
 jobs:
   backup:
@@ -67,6 +76,13 @@ jobs:
       BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Instalar el cliente PostgreSQL ${{ env.PG_MAJOR }}
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq "postgresql-client-${PG_MAJOR}" > /dev/null
+          echo "/usr/lib/postgresql/${PG_MAJOR}/bin" >> "$GITHUB_PATH"
+          "/usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump" --version
 
       - name: Modo y tipo de backup
         id: modo
@@ -128,7 +144,8 @@ jobs:
           PGDATABASE: verificacion_restore
         run: |
           psql -X -q -d postgres -c "CREATE DATABASE verificacion_restore"
-          bash scripts/backup/restore.sh "${{ steps.backup.outputs.archivo }}" "$BACKUP_DIR/conteo.txt" | tee "$BACKUP_DIR/verificacion.txt"
+          set -o pipefail   # sin esto, un fallo de restore.sh quedaría oculto por tee
+          bash scripts/backup/restore.sh "${{ steps.backup.outputs.archivo }}" "$BACKUP_DIR/conteo.txt" 2>&1 | tee "$BACKUP_DIR/verificacion.txt"
 
       - name: Reporte del backup
         if: always()
@@ -156,7 +173,7 @@ jobs:
             if [ -f "$BACKUP_DIR/verificacion.txt" ]; then
               echo "### Filas por tabla (origen vs restaurado)"
               echo '```'
-              grep -E '^(OK|FALLA)' "$BACKUP_DIR/verificacion.txt"
+              grep -E '^(OK|FALLA)|error' "$BACKUP_DIR/verificacion.txt" || echo "(sin resultados de verificación)"
               echo '```'
             fi
             echo ""
