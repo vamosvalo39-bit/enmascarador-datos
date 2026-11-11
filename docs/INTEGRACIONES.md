@@ -1,6 +1,6 @@
 # Integraciones
 
-El Enmascarador se integra con **Visual Studio Code** (extensión), con **Claude Code** (skill y agente) y con la
+El Enmascarador se integra con **Visual Studio Code** (extensión), con **GitHub Copilot** y **Claude Code** (skill y agentes) y con la
 **terminal** (CLI). Las tres usan la misma **API REST v1** y un **token personal**.
 
 ```
@@ -87,3 +87,15 @@ Ejemplo de uso en Claude Code (con `ENMASCARADOR_TOKEN` definido):
 > «Usa el agente enmascarador-dba para preparar una copia de docs/sql/finantech_demo.db para QA.»
 
 El skill nunca muestra ni guarda el token, pide confirmación antes de enmascarar y no reemplaza archivos sin permiso.
+
+## 6. Agente de GitHub Copilot (VS Code)
+
+El mismo agente está disponible para el chat de **GitHub Copilot** en VS Code:
+
+- Agente: [`.github/agents/enmascarador-dba.agent.md`](../.github/agents/enmascarador-dba.agent.md). Abra el chat de
+  Copilot, despliegue el selector de agentes y elija **enmascarador-dba**.
+- Prompt: [`.github/prompts/enmascarar.prompt.md`](../.github/prompts/enmascarar.prompt.md). Escriba `/enmascarar` en el
+  chat (opcionalmente seguido de la ruta de la base).
+
+Antes, defina el token en la terminal integrada de VS Code (PowerShell: `$env:ENMASCARADOR_TOKEN = "enm_…"`). El agente
+ejecuta la CLI, muestra el análisis y el Dry Run, y pide confirmación antes de enmascarar.

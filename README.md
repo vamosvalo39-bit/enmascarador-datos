@@ -37,7 +37,7 @@ información personal (Ley N.° 29733).
 | RNF005 Integridad | Al terminar, verifica cada FK en el destino y reporta los **registros huérfanos** (meta: 0) |
 | Dashboard de utilización | Menú **Utilización** (`/uso`): indicadores, ejecuciones por día, técnicas, motores, usuarios, tablas y telemetría (7 / 30 / 90 días) |
 | API REST v1 | `/api/v1/*` con **tokens personales** (`Authorization: Bearer enm_…`, guardados como SHA-256) que respetan el rol del usuario |
-| Integraciones | **Extensión de VS Code**, **CLI** y **skill + agente de Claude Code** ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md)) |
+| Integraciones | **Extensión de VS Code**, **CLI**, **agente de GitHub Copilot** y **skill + agente de Claude Code** ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md)) |
 
 Las claves sustitutas (ID autoincrementales) se copian sin cambios (RN03). Si una FK apunta a una clave natural
 (p. ej. `cuentas.cliente_dni → clientes.dni`), recibe automáticamente la misma técnica que la columna referenciada.
@@ -144,6 +144,7 @@ VS Code tiene 7 pruebas (`npm test`) y una prueba de integración dentro de VS C
 | Integración | Qué permite | Código |
 |---|---|---|
 | **Extensión de VS Code** | Clic derecho sobre un `.db`: detectar columnas sensibles, Dry Run y enmascarar; historial en la barra lateral y dashboard dentro del editor | [`integraciones/vscode-enmascarador`](integraciones/vscode-enmascarador) |
+| **Agente de GitHub Copilot** | El mismo agente en el chat de Copilot de VS Code y el prompt `/enmascarar` | [`.github/agents`](.github/agents/enmascarador-dba.agent.md), [`.github/prompts`](.github/prompts/enmascarar.prompt.md) |
 | **Skill y agente de Claude Code** | Un agente «DBA de privacidad» que detecta, simula, enmascara y verifica 0 huérfanos con confirmación del usuario | [`.claude/skills/enmascarador`](.claude/skills/enmascarador/SKILL.md), [`.claude/agents`](.claude/agents/enmascarador-dba.md) |
 | **CLI** | `node integraciones/cli/enmascarador.js analizar\|dryrun\|enmascarar\|historial\|uso …` | [`integraciones/cli`](integraciones/cli/enmascarador.js) |
 | **API REST v1** | Base de las tres anteriores; documentada en [docs/INTEGRACIONES.md](docs/INTEGRACIONES.md) | [`ApiServlet`](src/main/java/pe/edu/upt/enmascarador/web/ApiServlet.java) |
