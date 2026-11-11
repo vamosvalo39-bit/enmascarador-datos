@@ -23,6 +23,7 @@ import pe.edu.upt.enmascarador.model.ExecutionRecord;
 import pe.edu.upt.enmascarador.model.JobResult;
 import pe.edu.upt.enmascarador.model.MaskingJobConfig;
 import pe.edu.upt.enmascarador.model.TableResult;
+import pe.edu.upt.enmascarador.support.TelemetryService;
 
 /**
  * Orquesta la ejecución asíncrona de trabajos (ExecutorService), guarda el historial y elimina archivos efímeros.
@@ -55,6 +56,13 @@ public class JobManager {
         janitor.scheduleAtFixedRate(this::cleanup, 10, 10, TimeUnit.MINUTES);
     }
 
+    /** Se ejecuta cada vez que se guarda una ejecución en el historial (p. ej. para invalidar cachés de estadísticas). */
+    private volatile Runnable onHistoryChanged = () -> { };
+
+    public void setOnHistoryChanged(Runnable listener) {
+        this.onHistoryChanged = listener == null ? () -> { } : listener;
+    }
+
     /** Encola el trabajo y devuelve inmediatamente su identificador (jobId). */
     public JobResult submit(MaskingJobConfig cfg) {
         JobResult job = new JobResult(cfg.getUsername(), cfg.getSource().describe(), cfg.getDestination().describe());
@@ -63,6 +71,20 @@ public class JobManager {
         }
         jobs.put(job.getJobId(), job);
         workers.submit(() -> run(cfg, job));
+        return job;
+    }
+
+    /**
+     * Ejecuta el trabajo en el hilo actual y espera su fin (API REST e integraciones). Sigue el mismo flujo que
+     * {@link #submit}: borra el archivo subido (RN06), guarda el historial y registra la telemetría.
+     */
+    public JobResult runNow(MaskingJobConfig cfg) {
+        JobResult job = new JobResult(cfg.getUsername(), cfg.getSource().describe(), cfg.getDestination().describe());
+        if (cfg.getDestination().getKind() == ConnectionProfile.Kind.SQLITE_OUTPUT) {
+            job.setOutputFile(cfg.getDestination().getSqliteFile());
+        }
+        jobs.put(job.getJobId(), job);
+        run(cfg, job);
         return job;
     }
 
@@ -79,6 +101,7 @@ public class JobManager {
                 job.setOutputFile(null);
             }
             saveHistory(cfg, job);
+            TelemetryService.get().recordJob(job.getState() == JobResult.State.COMPLETADO, job.getRowsDone());
         }
     }
 
@@ -107,6 +130,7 @@ public class JobManager {
             }
             r.setLogLines(job.getLogLines());
             job.setExecutionId(auditDao.insert(r));
+            onHistoryChanged.run();
         } catch (Exception e) {
             LOG.error("No se pudo guardar el historial del job {}", job.getJobId(), e);
         }
@@ -114,6 +138,7 @@ public class JobManager {
 
     /** Registra en el historial una simulación Dry Run. */
     public void recordDryRun(MaskingJobConfig cfg, int tables, long sampledRows, int maskedColumns, long millis, String error) {
+        TelemetryService.get().recordDryRun();
         try {
             ExecutionRecord r = new ExecutionRecord();
             r.setUsername(cfg.getUsername());
@@ -132,6 +157,7 @@ public class JobManager {
             r.setFinishedAt(format(now));
             r.setMessage(error);
             auditDao.insert(r);
+            onHistoryChanged.run();
         } catch (Exception e) {
             LOG.error("No se pudo guardar el historial del Dry Run", e);
         }

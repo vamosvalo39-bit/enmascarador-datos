@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import pe.edu.upt.enmascarador.model.User;
+import pe.edu.upt.enmascarador.support.TelemetryService;
 
 /**
  * Inicio y cierre de sesión (RF001). Contraseñas verificadas con Argon2, sesión de 30 minutos de inactividad,
@@ -79,6 +80,7 @@ public class AuthServlet extends HttpServlet {
             int count = (a == null ? 0 : a.count()) + 1;
             attempts.put(username, new Attempts(count, count >= MAX_ATTEMPTS ? System.currentTimeMillis() + LOCK_MILLIS : 0));
             LOG.warn("Inicio de sesión fallido para '{}' desde {}", username, req.getRemoteAddr());
+            TelemetryService.get().recordLogin(false);
             WebUtil.flash(req, "error", "Usuario o contraseña incorrectos.");
             WebUtil.redirect(req, resp, "/login");
             return;
@@ -101,6 +103,7 @@ public class AuthServlet extends HttpServlet {
             LOG.warn("No se pudo actualizar el último acceso", e);
         }
         LOG.info("Inicio de sesión: {} ({})", user.getUsername(), user.getRole());
+        TelemetryService.get().recordLogin(true);
         WebUtil.redirect(req, resp, "/dashboard");
     }
 

@@ -5,17 +5,20 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-import java.util.ArrayList;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import pe.edu.upt.enmascarador.model.MaskingProfile;
 import pe.edu.upt.enmascarador.model.Technique;
+import pe.edu.upt.enmascarador.support.TtlCache;
 
 /** Perfiles de enmascaramiento guardados en la BD interna (tablas perfil y perfil_regla). */
 public class MaskingProfileDAO {
 
     private final AppDatabase db;
+
+    private final TtlCache<String, List<MaskingProfile>> cache = new TtlCache<>("perfiles", Duration.ofMinutes(5), 1);
 
     public MaskingProfileDAO(AppDatabase db) {
         this.db = db;
@@ -23,6 +26,7 @@ public class MaskingProfileDAO {
 
     /** Inserta los perfiles predefinidos que aún no existan. */
     public void seed(List<MaskingProfile> defaults) throws SQLException {
+        cache.clear();
         try (Connection c = db.getConnection()) {
             for (MaskingProfile p : defaults) {
                 try (PreparedStatement check = c.prepareStatement("SELECT id FROM perfil WHERE codigo = ?")) {
@@ -64,7 +68,12 @@ public class MaskingProfileDAO {
         }
     }
 
+    /** Perfiles con sus reglas. Se guardan 5 minutos en caché: se leen en cada pantalla de mapeo y casi nunca cambian. */
     public List<MaskingProfile> findAll() throws SQLException {
+        return cache.get("todos", this::loadAll);
+    }
+
+    private List<MaskingProfile> loadAll() throws SQLException {
         Map<Integer, MaskingProfile> profiles = new LinkedHashMap<>();
         try (Connection c = db.getConnection()) {
             try (PreparedStatement ps = c.prepareStatement("SELECT id, codigo, nombre, descripcion FROM perfil ORDER BY id");
@@ -86,7 +95,7 @@ public class MaskingProfileDAO {
                 }
             }
         }
-        return new ArrayList<>(profiles.values());
+        return List.copyOf(profiles.values());
     }
 
     public MaskingProfile findByCode(String code) throws SQLException {
