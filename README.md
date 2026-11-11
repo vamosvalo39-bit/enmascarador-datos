@@ -235,7 +235,7 @@ el costo mensual con los recursos de `infra/main.tf`, los precios de lista de Ra
 
 ## Documentación técnica (generada automáticamente)
 
-> Generada por el workflow `docs.yml` el 2026-10-09 07:44 UTC. No edite esta sección a mano.
+> Generada por el workflow `docs.yml` el 2026-11-11 05:48 UTC. No edite esta sección a mano.
 
 ### Diccionario de datos
 
@@ -243,12 +243,29 @@ BD interna `enmascarador_app` (PostgreSQL 16), creada por Liquibase (`liquibase/
 
 | Tabla | Descripción | Columnas |
 |---|---|---|
+| [`api_token`](#tabla-api_token) | Tokens de acceso personales para la API REST (extensión de VS Code, CLI y agentes); solo se guarda el hash | 7 |
 | [`ejecucion`](#tabla-ejecucion) | Historial de ejecuciones (Dry Run y definitivas) para auditoría (RF014, RF015) | 18 |
 | [`ejecucion_detalle`](#tabla-ejecucion_detalle) | Resultado por tabla de cada ejecución | 7 |
 | [`ejecucion_log`](#tabla-ejecucion_log) | Líneas del log de una ejecución; nunca contiene datos sensibles ni la semilla | 3 |
 | [`perfil`](#tabla-perfil) | Perfiles de enmascaramiento predefinidos: Bancario, Salud y Retail (RF006) | 4 |
 | [`perfil_regla`](#tabla-perfil_regla) | Reglas de un perfil: qué técnica aplicar a las columnas que coinciden con un patrón | 5 |
 | [`usuario`](#tabla-usuario) | Usuarios de la aplicación con su rol (RF001, RF002) | 8 |
+
+#### Tabla `api_token`
+
+Tokens de acceso personales para la API REST (extensión de VS Code, CLI y agentes); solo se guarda el hash
+
+| Columna | Tipo | Nulo | Clave | Por defecto | Descripción |
+|---|---|---|---|---|---|
+| `id` | integer | No | PK | autoincremental | Identificador del token |
+| `usuario` | character varying(50) | No |  |  | Username dueño del token; la API actúa con su rol |
+| `nombre` | character varying(80) | No |  |  | Nombre descriptivo (p. ej. «VS Code laptop») |
+| `prefijo` | character varying(12) | No |  |  | Primeros caracteres del token para reconocerlo sin revelarlo |
+| `token_hash` | character varying(64) | No | UQ |  | SHA-256 del token; el token en claro solo se muestra una vez al crearlo |
+| `creado_en` | character varying(19) | No |  |  | Fecha y hora de creación |
+| `ultimo_uso` | character varying(19) | Sí |  |  | Fecha y hora del último uso en la API |
+
+Índices: `api_token_pkey (id)`; `api_token_token_hash_key (token_hash)`; `idx_api_token_usuario (usuario)`
 
 #### Tabla `ejecucion`
 
@@ -365,6 +382,15 @@ Restricciones: `CHECK (((rol)::text = ANY ((ARRAY['ADMIN'::character varying, 'D
 
 ```mermaid
 erDiagram
+    api_token {
+        integer id PK
+        varchar usuario
+        varchar nombre
+        varchar prefijo
+        varchar token_hash UK
+        varchar creado_en
+        varchar ultimo_uso
+    }
     ejecucion {
         integer id PK
         varchar usuario
@@ -430,12 +456,32 @@ erDiagram
 
 ### Diagrama de clases
 
-Generado a partir del código fuente (52 clases). Un diagrama por paquete:
+Generado a partir del código fuente (61 clases). Un diagrama por paquete:
 
-<details><summary><b>model</b> (19 clases)</summary>
+<details><summary><b>model</b> (21 clases)</summary>
 
 ```mermaid
 classDiagram
+    class ApiToken {
+        -int id
+        -String username
+        -String name
+        -String prefix
+        -String createdAt
+        -String lastUsedAt
+        +getId() int
+        +setId(int) void
+        +getUsername() String
+        +setUsername(String) void
+        +getName() String
+        +setName(String) void
+        +getPrefix() String
+        +setPrefix(String) void
+        +getCreatedAt() String
+        +setCreatedAt(String) void
+        +getLastUsedAt() String
+        +setLastUsedAt(String) void
+    }
     class ColumnInfo {
         -String name
         -int jdbcType
@@ -754,6 +800,31 @@ classDiagram
         +isMasking() boolean
         +getName() String
     }
+    class UsageStats {
+        -int days
+        -String from
+        -String generatedAt
+        -Map~String,Object~ kpis
+        -List~Map~ byDay
+        -List~Map~ byEngine
+        -List~Map~ byTechnique
+        -List~Map~ byProfile
+        -List~Map~ byUser
+        -List~Map~ topTables
+        +getDays() int
+        +setDays(int) void
+        +getFrom() String
+        +setFrom(String) void
+        +getGeneratedAt() String
+        +setGeneratedAt(String) void
+        +getKpis() Map~String,Object~
+        +getByDay() List~Map~
+        +getByEngine() List~Map~
+        +getByTechnique() List~Map~
+        +getByProfile() List~Map~
+        +getByUser() List~Map~
+        +getTopTables() List~Map~
+    }
     class User {
         -int id
         -String username
@@ -854,7 +925,7 @@ classDiagram
 
 </details>
 
-<details><summary><b>service</b> (8 clases)</summary>
+<details><summary><b>service</b> (9 clases)</summary>
 
 ```mermaid
 classDiagram
@@ -919,7 +990,10 @@ classDiagram
         -ExecutorService workers
         -ScheduledExecutorService janitor
         -Map~String,JobResult~ jobs
+        -volatileRunnable onHistoryChanged
+        +setOnHistoryChanged(Runnable) void
         +submit(MaskingJobConfig) JobResult
+        +runNow(MaskingJobConfig) JobResult
         -run(MaskingJobConfig, JobResult) void
         -saveHistory(MaskingJobConfig, JobResult) void
         +recordDryRun(MaskingJobConfig, int, long, int, long, String) void
@@ -956,16 +1030,29 @@ classDiagram
         +validate(SchemaInfo, Map~String, Rule~) ValidationResult
         +topologicalOrder(SchemaInfo, List~String~)$ List~String~
     }
+    class UsageService {
+        -UsageStatsDAO dao
+        -TtlCache~Integer,UsageStats~ cache
+        +stats(int) UsageStats
+        +invalidate() void
+    }
     FormatPreservingService --> DeterministicHashService
     JobManager --> MaskingEngine
 ```
 
 </details>
 
-<details><summary><b>dao</b> (7 clases)</summary>
+<details><summary><b>dao</b> (9 clases)</summary>
 
 ```mermaid
 classDiagram
+    class ApiTokenDAO {
+        -AppDatabase db
+        +create(String, String) String
+        +authenticate(String) String
+        +list(String) List~ApiToken~
+        +revoke(String, int) boolean
+    }
     class AppDatabase {
         -HikariDataSource dataSource
         -DbEngine engine
@@ -1005,8 +1092,10 @@ classDiagram
     }
     class MaskingProfileDAO {
         -AppDatabase db
+        -TtlCache~String,List~ cache
         +seed(List~MaskingProfile~) void
         +findAll() List~MaskingProfile~
+        -loadAll() List~MaskingProfile~
         +findByCode(String) MaskingProfile
     }
     class SourceDatabaseReaderDAO {
@@ -1018,6 +1107,16 @@ classDiagram
         +sampleRows(String, List~String~, int) List~Object[]~
         +sampleColumnValues(String, String, int) List~String~
         +readColumnValues(String, String) List~Object~
+    }
+    class UsageStatsDAO {
+        -AppDatabase db
+        +load(int) UsageStats
+        -kpis(Connection, String, UsageStats) void
+        -byDay(Connection, String, LocalDate, LocalDate, UsageStats) void
+        -grouped(Connection, String, String, UsageStats, String) void
+        -byTechnique(Connection, String, UsageStats) void
+        -byUser(Connection, String, UsageStats) void
+        -topTables(Connection, String, UsageStats) void
     }
     class UserAccountDAO {
         -AppDatabase db
@@ -1032,17 +1131,35 @@ classDiagram
         +touchLastLogin(int) void
         +countActiveAdmins() int
     }
+    ApiTokenDAO --> AppDatabase
     AuditExecutionLogDAO --> AppDatabase
     MaskingProfileDAO --> AppDatabase
+    UsageStatsDAO --> AppDatabase
     UserAccountDAO --> AppDatabase
 ```
 
 </details>
 
-<details><summary><b>web</b> (11 clases)</summary>
+<details><summary><b>web</b> (13 clases)</summary>
 
 ```mermaid
 classDiagram
+    class ApiServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
+        #doPost(HttpServletRequest, HttpServletResponse) void
+        -me(User)$ Map~String,Object~
+        -profiles()$ List~Map~
+        -executions(int)$ List~Map~
+        -sqlite(HttpServletRequest, HttpServletResponse, User, String) void
+        -receiveSqlite(HttpServletRequest)$ Path
+        -analysis(String, MaskingJobConfig, SchemaInspectorService.ValidationResult)$ Map~String,Object~
+        -dryRun(HttpServletRequest, HttpServletResponse, MaskingJobConfig, SchemaInspectorService.ValidationResult)$ void
+        -execute(HttpServletResponse, MaskingJobConfig, String)$ void
+        -route(HttpServletRequest)$ String
+        -fileName(HttpServletRequest)$ String
+        -allowed(HttpServletResponse, User, RoleEnum[])$ boolean
+        -version()$ String
+    }
     class AppContext {
         -volatileAppContext instance$
         -AppConfig config
@@ -1050,6 +1167,8 @@ classDiagram
         -UserAccountDAO userDao
         -AuditExecutionLogDAO auditDao
         -MaskingProfileDAO profileDao
+        -ApiTokenDAO apiTokenDao
+        -UsageService usageService
         -SchemaInspectorService schemaInspector
         -MaskingEngine maskingEngine
         -JobManager jobManager
@@ -1061,6 +1180,8 @@ classDiagram
         +getUserDao() UserAccountDAO
         +getAuditDao() AuditExecutionLogDAO
         +getProfileDao() MaskingProfileDAO
+        +getApiTokenDao() ApiTokenDAO
+        +getUsageService() UsageService
         +getSchemaInspector() SchemaInspectorService
         +getMaskingEngine() MaskingEngine
         +getJobManager() JobManager
@@ -1082,7 +1203,6 @@ classDiagram
         #doPost(HttpServletRequest, HttpServletResponse) void
         -useDemo(HttpServletRequest, HttpServletResponse) void
         -upload(HttpServletRequest, HttpServletResponse) void
-        -validateSqlite(Path)$ String
         -server(HttpServletRequest, HttpServletResponse, boolean) void
         -setSource(HttpServletRequest, ConnectionProfile)$ void
         -clearSource(HttpSession)$ void
@@ -1121,8 +1241,13 @@ classDiagram
     }
     class SecurityFilter {
         #doFilter(HttpServletRequest, HttpServletResponse, FilterChain) void
+        -handle(HttpServletRequest, HttpServletResponse, FilterChain, String) void
+        -bearerUser(HttpServletRequest)$ User
         -isAjax(HttpServletRequest)$ boolean
         -addSecurityHeaders(HttpServletResponse)$ void
+    }
+    class UsageServlet {
+        #doGet(HttpServletRequest, HttpServletResponse) void
     }
     class UserServlet {
         #doGet(HttpServletRequest, HttpServletResponse) void
@@ -1130,6 +1255,8 @@ classDiagram
         -create(HttpServletRequest) void
         -update(HttpServletRequest) void
         -reset(HttpServletRequest) void
+        -createToken(HttpServletRequest, HttpServletResponse) void
+        -revokeToken(HttpServletRequest, HttpServletResponse) void
         -changeOwnPassword(HttpServletRequest, HttpServletResponse) void
     }
     class WebUtil {
@@ -1179,6 +1306,58 @@ classDiagram
         +isSeedDemoUsers() boolean
         +getMaxUploadBytes() long
         +getDemoDatabasePath() Path
+    }
+```
+
+</details>
+
+<details><summary><b>support</b> (2 clases)</summary>
+
+```mermaid
+classDiagram
+    class TelemetryService {
+        -long startedAtMillis
+        -LongAdder httpRequests
+        -LongAdder[] httpByStatusClass
+        -LongAdder apiRequests
+        -LongAdder loginsOk
+        -LongAdder loginsFailed
+        -LongAdder jobsCompleted
+        -LongAdder jobsFailed
+        -LongAdder dryRuns
+        -LongAdder rowsMasked
+        -long[] latenciesMicros
+        -int latencyPos
+        -int latencyCount
+        -List~TtlCache~ caches
+        +get()$ TelemetryService
+        +recordHttp(boolean, int, long) void
+        +recordLogin(boolean) void
+        +recordJob(boolean, long) void
+        +recordDryRun() void
+        +snapshot() Map~String,Object~
+        +prometheus() String
+        -counter(StringBuilder, String, String, Object)$ void
+        -gauge(StringBuilder, String, String, Object)$ void
+        -round(double)$ double
+    }
+    class TtlCache {
+        -String name
+        -long ttlMillis
+        -int maxEntries
+        -Map~K,Entry~ entries
+        -LongAdder hits
+        -LongAdder misses
+        +get(K, Loader~V, E~) ~EextendsException~V
+        -evict(long) void
+        +invalidate(K) void
+        +clear() void
+        +getName() String
+        +getHits() long
+        +getMisses() long
+        +getSize() int
+        +getTtlSeconds() long
+        +getHitRate() double
     }
 ```
 
