@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const {createClient, ApiError, maskedFileName} = require('../vscode-enmascarador/lib/api');
 
-const DEFAULT_URL = 'https://enmascarador-deploy-production.up.railway.app';
+const DEFAULT_URL = 'https://enmascarador-datos-production.up.railway.app';
 
 const HELP = `Enmascarador de Datos en BD · CLI
 

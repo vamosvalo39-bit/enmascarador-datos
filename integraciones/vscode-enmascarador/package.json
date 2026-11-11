@@ -61,7 +61,7 @@
       "properties": {
         "enmascarador.servidor": {
           "type": "string",
-          "default": "https://enmascarador-deploy-production.up.railway.app",
+          "default": "https://enmascarador-datos-production.up.railway.app",
           "description": "URL de la aplicación web del Enmascarador (sin / al final)."
         },
         "enmascarador.perfil": {

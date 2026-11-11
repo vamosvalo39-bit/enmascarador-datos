@@ -15,7 +15,7 @@ las tablas, así que las claves foráneas se conservan (meta: 0 registros huérf
 2. Verifica que existan las variables de entorno:
    - `ENMASCARADOR_TOKEN`: token personal del usuario (empieza con `enm_`). Si falta, **pídeselo al usuario**: se crea en
      la aplicación web, en «Mi cuenta» → «Tokens de acceso». Nunca lo escribas en archivos del repositorio ni lo muestres.
-   - `ENMASCARADOR_URL` (opcional): por defecto `https://enmascarador-deploy-production.up.railway.app`.
+   - `ENMASCARADOR_URL` (opcional): por defecto `https://enmascarador-datos-production.up.railway.app`.
 3. Comprueba la conexión y el rol: `node integraciones/cli/enmascarador.js yo`.
    - Solo el rol **Administrador** puede ejecutar `enmascarar` (regla RN08). El **Desarrollador** puede `analizar` y `dryrun`.
      El **Auditor** puede ver `historial`, `uso` y `telemetria`.

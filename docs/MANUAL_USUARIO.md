@@ -4,7 +4,7 @@
 teléfonos…) en datos ficticios que se ven y se comportan como los reales, para usarlos en desarrollo, pruebas y
 capacitación sin exponer a nadie (Ley N.° 29733).
 
-- Aplicación: <https://enmascarador-deploy-production.up.railway.app>
+- Aplicación: <https://enmascarador-datos-production.up.railway.app>
 - La base de origen se abre siempre en **solo lectura**: el enmascarado se escribe en otra base o en un archivo nuevo.
 
 ## 1. Roles

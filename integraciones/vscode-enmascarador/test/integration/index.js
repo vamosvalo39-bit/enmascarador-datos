@@ -23,7 +23,7 @@ async function run() {
     EXPECTED.forEach((c) => assert.ok(commands.includes(c), 'comando registrado: ' + c));
 
     const cfg = vscode.workspace.getConfiguration('enmascarador');
-    assert.strictEqual(cfg.get('servidor'), 'https://enmascarador-deploy-production.up.railway.app');
+    assert.strictEqual(cfg.get('servidor'), 'https://enmascarador-datos-production.up.railway.app');
     assert.strictEqual(cfg.get('muestraDryRun'), 10);
 
     // La vista de historial se puede abrir y refrescar sin token (muestra «Configurar la conexión…»)
