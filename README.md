@@ -1,6 +1,6 @@
 # Enmascarador de Datos en BD
 
-[![Infraestructura](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml) [![Liquibase](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml) [![Backup](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml) [![Release](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml) [![Documentación](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml) [![Pages](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml)
+[![Infraestructura](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/infra.yml) [![Liquibase](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/liquibase.yml) [![Backup](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/backup.yml) [![Release](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/release.yml) [![Documentación](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/docs.yml) [![Pages](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/pages.yml) [![Extensión VS Code](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/vscode-extension.yml/badge.svg)](https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9/actions/workflows/vscode-extension.yml)
 
 Aplicación web que transforma datos sensibles almacenados en bases de datos relacionales (**MySQL, PostgreSQL y SQLite**)
 en datos ficticios pero funcionalmente equivalentes, para usarlos en desarrollo, pruebas y capacitación sin exponer
@@ -35,9 +35,22 @@ información personal (Ley N.° 29733).
 | RF014 Logs | Log4j 2 (consola y archivo rotativo) más el log de cada ejecución en la BD interna, sin datos sensibles ni semilla |
 | RF015 Reportes CSV | Por ejecución y del historial completo, generados bajo demanda |
 | RNF005 Integridad | Al terminar, verifica cada FK en el destino y reporta los **registros huérfanos** (meta: 0) |
+| Dashboard de utilización | Menú **Utilización** (`/uso`): indicadores, ejecuciones por día, técnicas, motores, usuarios, tablas y telemetría (7 / 30 / 90 días) |
+| API REST v1 | `/api/v1/*` con **tokens personales** (`Authorization: Bearer enm_…`, guardados como SHA-256) que respetan el rol del usuario |
+| Integraciones | **Extensión de VS Code**, **CLI** y **skill + agente de Claude Code** ([docs/INTEGRACIONES.md](docs/INTEGRACIONES.md)) |
 
 Las claves sustitutas (ID autoincrementales) se copian sin cambios (RN03). Si una FK apunta a una clave natural
 (p. ej. `cuentas.cliente_dni → clientes.dni`), recibe automáticamente la misma técnica que la columna referenciada.
+
+## Requisitos no funcionales
+
+| Requisito | Implementación |
+|---|---|
+| **Sesiones** | Cookie HttpOnly y SameSite=Lax, expiración tras 30 min de inactividad, identificador regenerado al iniciar sesión, bloqueo 5 min tras 5 intentos fallidos |
+| **Historiales** | Cada ejecución y Dry Run queda en la BD interna (`ejecucion`, `ejecucion_detalle`, `ejecucion_log`) con filtros, detalle y reportes CSV |
+| **Caché** | `TtlCache` en memoria con TTL y tamaño máximo: estadísticas de utilización (30 s, se invalida al guardar una ejecución) y perfiles (5 min). Aciertos y fallos visibles en el dashboard |
+| **Logs** | Log4j 2 en consola y archivo rotativo, más el log de cada ejecución en la BD; nunca contraseñas, tokens, credenciales ni la semilla |
+| **Telemetría** | `TelemetryService`: peticiones HTTP y de la API por estado, latencia media y p95, inicios de sesión, trabajos, filas enmascaradas, memoria e hilos de la JVM y cachés. Se ve en el dashboard y en **`/metrics`** (formato Prometheus) |
 
 ## Tecnologías
 
@@ -50,16 +63,21 @@ Password4j (Argon2) · Log4j 2 · HikariCP · JUnit 6 · Maven · Docker / Railw
 src/main/java/pe/edu/upt/enmascarador/
 ├── config/    AppConfig (variables de entorno)
 ├── model/     User, RoleEnum, SchemaInfo, TableInfo, ColumnInfo, Rule, Technique, MaskingJobConfig, JobResult…
-├── dao/       ConnectionManager, SourceDatabaseReaderDAO, DestinationDatabaseWriterDAO,
-│              UserAccountDAO, AuditExecutionLogDAO, MaskingProfileDAO, AppDatabase
+├── dao/       ConnectionManager, SourceDatabaseReaderDAO, DestinationDatabaseWriterDAO, UserAccountDAO,
+│              AuditExecutionLogDAO, MaskingProfileDAO, UsageStatsDAO, ApiTokenDAO, AppDatabase
 ├── masking/   ITransformer, SubstitutionMasker, FpeFf1Masker, DeterministicHmacMasker, ShufflingMasker, TransformerFactory
 ├── service/   MaskingEngine, SchemaInspectorService, DeterministicHashService, FormatPreservingService,
-│              FakeDataGeneratorService, JobManager, MaskingProfiles, DemoDatabaseBuilder
+│              FakeDataGeneratorService, JobManager, MaskingProfiles, DemoDatabaseBuilder, UsageService
+├── support/   TtlCache (caché con TTL), TelemetryService (telemetría y /metrics)
 └── web/       AuthServlet, ConnectionServlet, SchemaServlet, MaskingJobServlet, ReportServlet, UserServlet,
-               DashboardServlet, SecurityFilter (RBAC + CSRF + cabeceras), AppContextListener
+               DashboardServlet, UsageServlet (/uso, /metrics), ApiServlet (/api/v1), SecurityFilter, AppContextListener
 src/main/webapp/WEB-INF/views/   LoginView, ConnectionConfigView, SchemaMappingView, DryRunPreviewView,
                                  ExecutionView, JobProgressView, AuditReportView… (JSP)
 docs/sql/        BD demo FinanTech para MySQL, PostgreSQL y SQLite
+integraciones/   vscode-enmascarador/ (extensión de VS Code) y cli/ (CLI para terminal y agentes)
+.claude/         skills/enmascarador (skill) y agents/enmascarador-dba.md (agente) de Claude Code
+config/          checkstyle.xml (estándar de programación verificado en cada build)
+docs/            MANUAL_USUARIO.md, INTEGRACIONES.md, ESTANDAR_PROGRAMACION.md y benchmark/
 infra/           Terraform (Railway: servicio web + PostgreSQL 16), pruebas (tests/*.tftest.hcl) y costos.json
 liquibase/       Changelog de la BD interna: tablas, índices, restricciones, comentarios y vistas de uso
 scripts/         backup/ (backup.sh, restore.sh), docs/ (generador del README), costos/, ci/ (estado de Terraform)
@@ -113,9 +131,25 @@ docker compose up --build
 mvnw.cmd test
 ```
 
-Las 24 pruebas cubren lo siguiente: FF1 sin colisiones (20 000 DNI), Luhn, dígito verificador del DNI, determinismo entre
-instancias, rango de la ofuscación, mezcla que conserva los valores, detección automática, reglas RN03 y RN04,
-propagación por FK, Dry Run y un pipeline completo sobre la BD demo (0 huérfanos y ≥ 10 000 registros por minuto).
+Las 31 pruebas JUnit cubren lo siguiente: FF1 sin colisiones (20 000 DNI), Luhn, dígito verificador del DNI,
+determinismo entre instancias, rango de la ofuscación, mezcla que conserva los valores, detección automática, reglas RN03
+y RN04, propagación por FK, Dry Run, un pipeline completo sobre la BD demo (0 huérfanos y ≥ 10 000 registros por minuto),
+el benchmark, la caché y la telemetría, las estadísticas del dashboard y los tokens de la API. Además, la extensión de
+VS Code tiene 7 pruebas (`npm test`) y una prueba de integración dentro de VS Code.
+
+`mvnw.cmd verify` también ejecuta **Checkstyle** con el [estándar de programación](docs/ESTANDAR_PROGRAMACION.md).
+
+## Integraciones (VS Code, CLI y agente de IA)
+
+| Integración | Qué permite | Código |
+|---|---|---|
+| **Extensión de VS Code** | Clic derecho sobre un `.db`: detectar columnas sensibles, Dry Run y enmascarar; historial en la barra lateral y dashboard dentro del editor | [`integraciones/vscode-enmascarador`](integraciones/vscode-enmascarador) |
+| **Skill y agente de Claude Code** | Un agente «DBA de privacidad» que detecta, simula, enmascara y verifica 0 huérfanos con confirmación del usuario | [`.claude/skills/enmascarador`](.claude/skills/enmascarador/SKILL.md), [`.claude/agents`](.claude/agents/enmascarador-dba.md) |
+| **CLI** | `node integraciones/cli/enmascarador.js analizar\|dryrun\|enmascarar\|historial\|uso …` | [`integraciones/cli`](integraciones/cli/enmascarador.js) |
+| **API REST v1** | Base de las tres anteriores; documentada en [docs/INTEGRACIONES.md](docs/INTEGRACIONES.md) | [`ApiServlet`](src/main/java/pe/edu/upt/enmascarador/web/ApiServlet.java) |
+
+El `.vsix` de la extensión y la CLI se adjuntan a cada **GitHub Release**. Manual de uso de la aplicación:
+[docs/MANUAL_USUARIO.md](docs/MANUAL_USUARIO.md).
 
 ## Benchmark frente a productos similares
 
@@ -141,9 +175,10 @@ dominio público y proxy TCP) se crea con **Terraform** y se despliega con **Git
 | [`infra.yml`](.github/workflows/infra.yml) | Terraform en Railway: `fmt`, `validate`, TFLint y **`terraform test` (9 casos)**; `plan` en cada push y `apply` / `destroy` manual. El estado se guarda cifrado en la rama `tfstate` | Pruebas superadas (JUnit) y **costos mensuales con los precios de Railway** |
 | [`liquibase.yml`](.github/workflows/liquibase.yml) | Crea los objetos de la BD interna con Liquibase: `validate`, `update`, prueba de `rollback`, `history`, `db-doc`; luego aplica en el PostgreSQL de Railway | Changesets ejecutados y documentación de la BD |
 | [`backup.yml`](.github/workflows/backup.yml) | Backup diario con `pg_dump` del PostgreSQL de Railway (rotación GFS: 7 / 35 / 90 días), cifrado opcional y **restauración verificada** | Tamaño, SHA-256 y filas por tabla restauradas |
-| [`release.yml`](.github/workflows/release.yml) | Maven `verify` (24 pruebas), **GitHub Release** con el WAR, imagen en GHCR y **despliegue en Railway** (`railway up`) con verificación de `/health` | Pruebas JUnit y URL desplegada |
+| [`release.yml`](.github/workflows/release.yml) | Maven `verify` (31 pruebas + Checkstyle), **GitHub Release** con el WAR, la extensión `.vsix` y la CLI, imagen en GHCR y **despliegue en Railway** (`railway up`) con verificación de `/health` | Pruebas JUnit y URL desplegada |
 | [`docs.yml`](.github/workflows/docs.yml) | Genera en este README el diccionario de datos, el diagrama ER, los diagramas de clases, componentes y despliegue | Commit automático del README |
 | [`pages.yml`](.github/workflows/pages.yml) | Publica el Javadoc (clases, métodos y propiedades) en **GitHub Pages** | Sitio de documentación técnica |
+| [`vscode-extension.yml`](.github/workflows/vscode-extension.yml) | Pruebas de la extensión, prueba de integración dentro de VS Code, validación de la CLI y del skill, y empaquetado `.vsix` | Pruebas superadas y `.vsix` |
 
 Cada reporte aparece en el resumen de la ejecución (pestaña **Actions**) y como artifact descargable. Sin secretos, los
 workflows ejecutan igualmente sus pruebas y reportes (backup en modo demo) y omiten solo los pasos en Railway.
