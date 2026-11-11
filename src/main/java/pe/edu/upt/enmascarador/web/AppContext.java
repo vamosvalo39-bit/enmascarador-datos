@@ -4,9 +4,11 @@ import java.nio.file.Files;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import pe.edu.upt.enmascarador.config.AppConfig;
+import pe.edu.upt.enmascarador.dao.ApiTokenDAO;
 import pe.edu.upt.enmascarador.dao.AppDatabase;
 import pe.edu.upt.enmascarador.dao.AuditExecutionLogDAO;
 import pe.edu.upt.enmascarador.dao.MaskingProfileDAO;
+import pe.edu.upt.enmascarador.dao.UsageStatsDAO;
 import pe.edu.upt.enmascarador.dao.UserAccountDAO;
 import pe.edu.upt.enmascarador.masking.TransformerFactory;
 import pe.edu.upt.enmascarador.model.RoleEnum;
@@ -15,6 +17,7 @@ import pe.edu.upt.enmascarador.service.JobManager;
 import pe.edu.upt.enmascarador.service.MaskingEngine;
 import pe.edu.upt.enmascarador.service.MaskingProfiles;
 import pe.edu.upt.enmascarador.service.SchemaInspectorService;
+import pe.edu.upt.enmascarador.service.UsageService;
 
 /** Contenedor de los servicios de la aplicación (se crea una sola vez al desplegar). */
 public final class AppContext {
@@ -27,6 +30,8 @@ public final class AppContext {
     private final UserAccountDAO userDao;
     private final AuditExecutionLogDAO auditDao;
     private final MaskingProfileDAO profileDao;
+    private final ApiTokenDAO apiTokenDao;
+    private final UsageService usageService;
     private final SchemaInspectorService schemaInspector;
     private final MaskingEngine maskingEngine;
     private final JobManager jobManager;
@@ -38,11 +43,14 @@ public final class AppContext {
         userDao = new UserAccountDAO(database);
         auditDao = new AuditExecutionLogDAO(database);
         profileDao = new MaskingProfileDAO(database);
+        apiTokenDao = new ApiTokenDAO(database);
+        usageService = new UsageService(new UsageStatsDAO(database));
         profileDao.seed(MaskingProfiles.defaults());
         seedUsers();
         schemaInspector = new SchemaInspectorService();
         maskingEngine = new MaskingEngine(new TransformerFactory(config.getMasterSalt()));
         jobManager = new JobManager(maskingEngine, auditDao, config.getTempDir());
+        jobManager.setOnHistoryChanged(usageService::invalidate);
         if (!Files.exists(config.getDemoDatabasePath())) {
             DemoDatabaseBuilder.createSqlite(config.getDemoDatabasePath());
             LOG.info("BD demo FinanTech creada en {}", config.getDemoDatabasePath());
@@ -98,6 +106,14 @@ public final class AppContext {
 
     public MaskingProfileDAO getProfileDao() {
         return profileDao;
+    }
+
+    public ApiTokenDAO getApiTokenDao() {
+        return apiTokenDao;
+    }
+
+    public UsageService getUsageService() {
+        return usageService;
     }
 
     public SchemaInspectorService getSchemaInspector() {

@@ -122,7 +122,15 @@ public final class AppDatabase {
                 "CREATE TABLE IF NOT EXISTS ejecucion_log ("
                         + " id " + id + ","
                         + " ejecucion_id INTEGER NOT NULL REFERENCES ejecucion(id),"
-                        + " linea VARCHAR(1000) NOT NULL)");
+                        + " linea VARCHAR(1000) NOT NULL)",
+                "CREATE TABLE IF NOT EXISTS api_token ("
+                        + " id " + id + ","
+                        + " usuario VARCHAR(50) NOT NULL,"
+                        + " nombre VARCHAR(80) NOT NULL,"
+                        + " prefijo VARCHAR(12) NOT NULL,"
+                        + " token_hash VARCHAR(64) NOT NULL UNIQUE,"
+                        + " creado_en VARCHAR(19) NOT NULL,"
+                        + " ultimo_uso VARCHAR(19))");
         try (Connection c = getConnection(); Statement st = c.createStatement()) {
             for (String sql : ddl) {
                 st.executeUpdate(sql);

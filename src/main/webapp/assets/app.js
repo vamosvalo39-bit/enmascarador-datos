@@ -176,4 +176,112 @@
         poll();
         timer = setInterval(poll, 1000);
     }
+
+    // ------------------------------------------------------------------ gráficos del dashboard de utilización
+    // Los datos llegan como JSON en atributos data-series (la CSP no permite scripts en línea) y se dibujan en SVG.
+    var SVG_NS = 'http://www.w3.org/2000/svg';
+    function svgEl(name, attrs, parent) {
+        var el = document.createElementNS(SVG_NS, name);
+        Object.keys(attrs || {}).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+        if (parent) { parent.appendChild(el); }
+        return el;
+    }
+    function niceMax(v) {
+        if (v <= 4) { return 4; }
+        var pow = Math.pow(10, Math.floor(Math.log10(v)));
+        var steps = [1, 2, 2.5, 5, 10];
+        for (var i = 0; i < steps.length; i++) { if (steps[i] * pow >= v) { return steps[i] * pow; } }
+        return 10 * pow;
+    }
+    function fmt(n) { return Number(n).toLocaleString('es-PE'); }
+    function parseSeries(el) {
+        try { return JSON.parse(el.getAttribute('data-series') || '[]'); } catch (e) { return []; }
+    }
+    function emptyChart(el, message) {
+        var p = document.createElement('div');
+        p.className = 'empty-chart';
+        p.textContent = message;
+        el.appendChild(p);
+    }
+
+    function drawStackedDays(el) {
+        var data = parseSeries(el);
+        el.textContent = '';
+        var total = data.reduce(function (s, d) { return s + d.dryRuns + d.definitivas + d.errores; }, 0);
+        if (!data.length || total === 0) {
+            emptyChart(el, 'Sin ejecuciones en este periodo.');
+            return;
+        }
+        var W = Math.max(320, el.clientWidth), H = 220, padL = 34, padB = 22, padT = 8;
+        var max = niceMax(Math.max.apply(null, data.map(function (d) { return d.dryRuns + d.definitivas + d.errores; })));
+        var svg = svgEl('svg', {viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': el.getAttribute('aria-label') || ''}, el);
+        var plotH = H - padB - padT, plotW = W - padL;
+        for (var g = 0; g <= 4; g++) {
+            var y = padT + plotH - plotH * g / 4;
+            svgEl('line', {x1: padL, x2: W, y1: y, y2: y, 'class': 'grid-line'}, svg);
+            var lbl = svgEl('text', {x: padL - 6, y: y + 4, 'text-anchor': 'end', 'class': 'axis-label'}, svg);
+            lbl.textContent = fmt(max * g / 4);
+        }
+        var slot = plotW / data.length, bw = Math.max(2, slot * 0.7);
+        var every = Math.ceil(data.length / Math.max(2, Math.floor(plotW / 48)));
+        var series = [['dryRuns', 'bar-dry', 'Dry Run'], ['definitivas', 'bar-def', 'Definitivas'], ['errores', 'bar-err', 'Con error']];
+        data.forEach(function (d, i) {
+            var x = padL + i * slot + (slot - bw) / 2, base = padT + plotH;
+            series.forEach(function (s) {
+                var v = d[s[0]];
+                if (!v) { return; }
+                var h = plotH * v / max;
+                base -= h;
+                var r = svgEl('rect', {x: x, y: base, width: bw, height: Math.max(1, h), 'class': s[1]}, svg);
+                svgEl('title', {}, r).textContent = d.fecha + ' · ' + s[2] + ': ' + fmt(v);
+            });
+            if (i % every === 0) {
+                var t = svgEl('text', {x: x + bw / 2, y: H - 6, 'text-anchor': 'middle', 'class': 'axis-label'}, svg);
+                t.textContent = d.fecha.substring(8, 10) + '/' + d.fecha.substring(5, 7);
+            }
+        });
+    }
+
+    function drawHBars(el) {
+        var data = parseSeries(el), key = el.getAttribute('data-value') || 'valor';
+        el.textContent = '';
+        var max = Math.max.apply(null, [0].concat(data.map(function (d) { return d[key]; })));
+        if (!data.length || max === 0) {
+            emptyChart(el, 'Sin datos en este periodo.');
+            return;
+        }
+        data.forEach(function (d) {
+            var row = document.createElement('div');
+            row.className = 'hbar-row';
+            var label = document.createElement('span');
+            label.className = 'hbar-label';
+            label.textContent = d.nombre;
+            label.title = d.nombre;
+            var track = document.createElement('div');
+            track.className = 'hbar-track';
+            var fill = document.createElement('div');
+            fill.className = 'hbar-fill';
+            fill.style.width = (100 * d[key] / max) + '%';
+            track.appendChild(fill);
+            var value = document.createElement('span');
+            value.className = 'hbar-value';
+            value.textContent = fmt(d[key]);
+            row.appendChild(label);
+            row.appendChild(track);
+            row.appendChild(value);
+            el.appendChild(row);
+        });
+    }
+
+    if (document.querySelector('[data-chart]')) {
+        document.querySelectorAll('[data-chart="stacked-days"]').forEach(drawStackedDays);
+        document.querySelectorAll('[data-chart="hbars"]').forEach(drawHBars);
+        var resizeTimer;
+        window.addEventListener('resize', function () {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(function () {
+                document.querySelectorAll('[data-chart="stacked-days"]').forEach(drawStackedDays);
+            }, 150);
+        });
+    }
 })();

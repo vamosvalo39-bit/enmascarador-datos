@@ -34,6 +34,7 @@
             <div class="nav-section">Auditoría y configuración</div>
             <c:if test="${role == 'ADMIN' || role == 'AUDITOR'}">
                 <a href="${ctx}/historial" class="${activeMenu == 'historial' ? 'active' : ''}"><span class="step">≡</span> Historial y reportes</a>
+                <a href="${ctx}/uso" class="${activeMenu == 'uso' ? 'active' : ''}"><span class="step">▤</span> Utilización</a>
             </c:if>
             <a href="${ctx}/perfiles" class="${activeMenu == 'perfiles' ? 'active' : ''}"><span class="step">◧</span> Perfiles y técnicas</a>
             <c:if test="${role == 'ADMIN'}">

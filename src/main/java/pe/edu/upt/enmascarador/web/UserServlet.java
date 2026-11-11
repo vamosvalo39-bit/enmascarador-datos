@@ -20,6 +20,8 @@ import pe.edu.upt.enmascarador.model.User;
 @WebServlet(urlPatterns = {"/usuarios", "/cuenta", "/perfiles"})
 public class UserServlet extends HttpServlet {
 
+    private static final String NEW_TOKEN = "tokenNuevo";
+
     private static final Logger LOG = LogManager.getLogger(UserServlet.class);
 
     @Override
@@ -37,7 +39,15 @@ public class UserServlet extends HttpServlet {
                     req.setAttribute("techniques", Technique.values());
                     WebUtil.render(req, resp, "ProfilesView", "perfiles");
                 }
-                default -> WebUtil.render(req, resp, "AccountView", "cuenta");
+                default -> {
+                    User me = WebUtil.currentUser(req);
+                    req.setAttribute("tokens", AppContext.get().getApiTokenDao().list(me.getUsername()));
+                    // El token recién creado se muestra una sola vez y se borra de la sesión
+                    req.setAttribute("newToken", req.getSession().getAttribute(NEW_TOKEN));
+                    req.getSession().removeAttribute(NEW_TOKEN);
+                    req.setAttribute("apiBase", req.getRequestURL().toString().replaceFirst("/cuenta$", ""));
+                    WebUtil.render(req, resp, "AccountView", "cuenta");
+                }
             }
         } catch (SQLException e) {
             throw new ServletException(e);
@@ -48,7 +58,11 @@ public class UserServlet extends HttpServlet {
     protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
         try {
             if ("/cuenta".equals(req.getServletPath())) {
-                changeOwnPassword(req, resp);
+                switch (WebUtil.param(req, "action")) {
+                    case "token-create" -> createToken(req, resp);
+                    case "token-revoke" -> revokeToken(req, resp);
+                    default -> changeOwnPassword(req, resp);
+                }
                 return;
             }
             if (!"/usuarios".equals(req.getServletPath())) {
@@ -154,6 +168,35 @@ public class UserServlet extends HttpServlet {
         dao.updatePassword(target.getId(), pwd);
         LOG.info("{} restableció la contraseña de {}", WebUtil.username(req), target.getUsername());
         WebUtil.flash(req, "ok", "Contraseña de «" + target.getUsername() + "» restablecida.");
+    }
+
+    private void createToken(HttpServletRequest req, HttpServletResponse resp) throws SQLException, IOException {
+        User me = WebUtil.currentUser(req);
+        String name = WebUtil.param(req, "tokenName");
+        if (name.isEmpty() || name.length() > 80) {
+            WebUtil.flash(req, "error", "Escriba un nombre para el token (máximo 80 caracteres), por ejemplo «VS Code laptop».");
+        } else {
+            try {
+                String token = AppContext.get().getApiTokenDao().create(me.getUsername(), name);
+                req.getSession().setAttribute(NEW_TOKEN, token);
+                LOG.info("{} creó el token de API «{}»", me.getUsername(), name);
+                WebUtil.flash(req, "ok", "Token «" + name + "» creado. Cópielo ahora: no se volverá a mostrar.");
+            } catch (IllegalStateException e) {
+                WebUtil.flash(req, "error", e.getMessage());
+            }
+        }
+        WebUtil.redirect(req, resp, "/cuenta");
+    }
+
+    private void revokeToken(HttpServletRequest req, HttpServletResponse resp) throws SQLException, IOException {
+        User me = WebUtil.currentUser(req);
+        if (AppContext.get().getApiTokenDao().revoke(me.getUsername(), WebUtil.intParam(req, "id", -1))) {
+            LOG.info("{} revocó un token de API", me.getUsername());
+            WebUtil.flash(req, "ok", "Token revocado. Las integraciones que lo usaban dejarán de funcionar.");
+        } else {
+            WebUtil.flash(req, "error", "Token no encontrado.");
+        }
+        WebUtil.redirect(req, resp, "/cuenta");
     }
 
     private void changeOwnPassword(HttpServletRequest req, HttpServletResponse resp) throws SQLException, IOException {

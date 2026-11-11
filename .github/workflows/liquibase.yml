@@ -110,8 +110,8 @@ jobs:
           echo "tablas=$TABLAS" >> "$GITHUB_OUTPUT"
           echo "vistas=$VISTAS" >> "$GITHUB_OUTPUT"
           echo "indices=$INDICES" >> "$GITHUB_OUTPUT"
-          [ "$TABLAS" -eq 6 ] && [ "$VISTAS" -eq 3 ] && [ "$INDICES" -eq 6 ] \
-            || { echo "::error::Se esperaban 6 tablas, 3 vistas y 6 índices"; exit 1; }
+          [ "$TABLAS" -eq 7 ] && [ "$VISTAS" -eq 3 ] && [ "$INDICES" -eq 7 ] \
+            || { echo "::error::Se esperaban 7 tablas, 3 vistas y 7 índices"; exit 1; }
 
       - name: Documentación de la BD (db-doc)
         run: ./lb.sh db-doc --output-directory=/liquibase/reporte/dbdoc

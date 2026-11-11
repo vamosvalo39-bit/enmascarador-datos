@@ -253,6 +253,35 @@ td .mono, td.mono { font-family: var(--mono); font-size: .84rem; }
 .nowrap { white-space: nowrap; }
 .right { text-align: right; }
 
+/* Dashboard de utilización */
+.segmented { display: flex; gap: 6px; flex-wrap: wrap; }
+.text-ok { color: var(--ok); }
+.text-error { color: var(--error); }
+.plain-list { list-style: none; padding: 0; margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 8px 16px; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: .82rem; color: var(--muted); }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.swatch-1 { background: var(--accent); }
+.swatch-2 { background: var(--primary); }
+.swatch-err { background: var(--error); }
+.chart { width: 100%; min-height: 60px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .bar-dry { fill: var(--accent); }
+.chart .bar-def { fill: var(--primary); }
+.chart .bar-err { fill: var(--error); }
+.chart .grid-line { stroke: var(--border); stroke-width: 1; }
+.chart .axis-label { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .empty-chart { color: var(--muted); text-align: center; padding: 24px; }
+.hbar-row { display: grid; grid-template-columns: minmax(110px, 34%) 1fr auto; align-items: center; gap: 10px; padding: 5px 0; }
+.hbar-label { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hbar-track { background: var(--bg); border-radius: 4px; height: 14px; overflow: hidden; }
+.hbar-fill { background: var(--primary); height: 100%; border-radius: 4px; width: 0; }
+.hbar-value { font-variant-numeric: tabular-nums; font-weight: 600; font-size: .88rem; min-width: 3ch; text-align: right; }
+
+.inline-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 12px 0; }
+.inline-form input[type=text] { flex: 1 1 240px; width: auto; }
+.token-box { font-family: var(--mono); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 12px; margin: 8px 0; overflow-x: auto; user-select: all; }
+
 @media (max-width: 1100px) {
     .grid-4, .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .grid-3 { grid-template-columns: 1fr; }

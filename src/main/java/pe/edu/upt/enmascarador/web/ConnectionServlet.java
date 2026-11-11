@@ -118,7 +118,7 @@ public class ConnectionServlet extends HttpServlet {
     }
 
     /** Valida la cabecera del archivo y ejecuta PRAGMA quick_check. Devuelve el problema o null si es válido. */
-    private static String validateSqlite(Path file) {
+    static String validateSqlite(Path file) {
         try (InputStream in = Files.newInputStream(file)) {
             byte[] header = in.readNBytes(16);
             if (!Arrays.equals(header, SQLITE_HEADER)) {
