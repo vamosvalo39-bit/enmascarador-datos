@@ -17,6 +17,7 @@ on:
       - 'src/**'
       - 'pom.xml'
       - 'Dockerfile'
+      - 'integraciones/**'
       - '.github/workflows/release.yml'
   pull_request:
     paths:
@@ -112,6 +113,15 @@ jobs:
           name: reporte-junit
           path: reporte-junit
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Empaquetar la extensión de VS Code y la CLI
+        run: |
+          (cd integraciones/vscode-enmascarador && npx --yes @vscode/vsce@3.2.1 package --no-dependencies             --out "../../dist/enmascarador-vscode-${{ steps.version.outputs.version }}.vsix")
+          (cd integraciones && zip -qr "../dist/enmascarador-cli-${{ steps.version.outputs.version }}.zip" cli vscode-enmascarador/lib)
+
       - name: Empaquetar reporte de pruebas
         run: |
           mv dist/enmascarador.war "dist/enmascarador-${{ steps.version.outputs.version }}.war"
@@ -132,6 +142,8 @@ jobs:
 
             - **WAR** para Apache Tomcat 10.1 (Java 17): `enmascarador-${{ steps.version.outputs.version }}.war`
             - **Imagen Docker:** `ghcr.io/${{ github.repository }}:${{ steps.version.outputs.version }}`
+            - **Extensión de VS Code:** `enmascarador-vscode-${{ steps.version.outputs.version }}.vsix` (instalar con `code --install-extension`)
+            - **CLI para terminal y agentes:** `enmascarador-cli-${{ steps.version.outputs.version }}.zip` (Node.js 18+)
             - **Reporte de pruebas JUnit:** `reporte-pruebas-${{ steps.version.outputs.version }}.zip`
             - Commit: ${{ github.sha }}
 

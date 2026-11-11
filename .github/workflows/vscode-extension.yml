@@ -1,0 +1,110 @@
+# ==================================================================
+# vscode-extension.yml — Extensión de Visual Studio Code, CLI y skill
+# ------------------------------------------------------------------
+#  1. Pruebas del cliente de la API y de las vistas (node --test).
+#  2. Prueba de integración dentro de VS Code real (xvfb): activación, comandos, vista y menú contextual.
+#  3. Verificación de la CLI y del skill / agente de Claude Code.
+#  4. Empaquetado del .vsix (artifact; release.yml también lo adjunta al GitHub Release).
+# ==================================================================
+name: Extensión VS Code
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'integraciones/**'
+      - '.claude/skills/**'
+      - '.claude/agents/**'
+      - '.github/workflows/vscode-extension.yml'
+  pull_request:
+    paths:
+      - 'integraciones/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: integraciones/vscode-enmascarador
+
+jobs:
+  extension:
+    name: Probar y empaquetar
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Pruebas unitarias (node --test)
+        id: unit
+        run: |
+          set -o pipefail
+          node --test --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination=junit.xml "test/*.test.js" | tee unit.txt
+
+      - name: Prueba de integración en VS Code
+        id: integration
+        run: |
+          npm install --no-save --no-package-lock @vscode/test-electron@2.4.1 >/dev/null
+          cat > run-integration.js <<'EOF'
+          const path = require('path');
+          const {runTests} = require('@vscode/test-electron');
+          runTests({
+            extensionDevelopmentPath: path.resolve(__dirname),
+            extensionTestsPath: path.resolve(__dirname, 'test/integration'),
+            launchArgs: ['--disable-extensions', '--disable-workspace-trust']
+          }).catch((e) => { console.error(e); process.exit(1); });
+          EOF
+          set -o pipefail
+          xvfb-run -a node run-integration.js | tee integration.txt
+
+      - name: CLI y skill de Claude Code
+        id: cli
+        working-directory: .
+        run: |
+          node --check integraciones/cli/enmascarador.js
+          node integraciones/cli/enmascarador.js --ayuda | head -5
+          for f in .claude/skills/enmascarador/SKILL.md .claude/agents/enmascarador-dba.md; do
+            head -1 "$f" | grep -q '^---$' || { echo "::error::$f no tiene encabezado YAML"; exit 1; }
+            grep -q '^name: ' "$f" && grep -q '^description: ' "$f" || { echo "::error::$f sin name o description"; exit 1; }
+          done
+          echo "Skill y agente válidos"
+
+      - name: Empaquetar .vsix
+        id: vsix
+        run: |
+          npx --yes @vscode/vsce@3.2.1 package --no-dependencies
+          ls -la *.vsix
+
+      - name: Reporte
+        if: always()
+        working-directory: .
+        run: |
+          {
+            echo "## 🧩 Extensión de VS Code, CLI y skill"
+            echo ""
+            echo "| Verificación | Resultado |"
+            echo "|---|---|"
+            echo "| Pruebas unitarias (cliente de la API y vistas) | ${{ steps.unit.outcome }} |"
+            echo "| Integración en VS Code (activación, 8 comandos, vista, menú) | ${{ steps.integration.outcome }} |"
+            echo "| CLI y skill / agente de Claude Code | ${{ steps.cli.outcome }} |"
+            echo "| Paquete .vsix | ${{ steps.vsix.outcome }} |"
+            echo ""
+            echo '```'
+            grep -E '^(✔|✖|ℹ)' integraciones/vscode-enmascarador/unit.txt 2>/dev/null || true
+            grep -E 'Integración VS Code' integraciones/vscode-enmascarador/integration.txt 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: extension-vscode
+          path: |
+            integraciones/vscode-enmascarador/*.vsix
+            integraciones/vscode-enmascarador/junit.xml
+          if-no-files-found: ignore

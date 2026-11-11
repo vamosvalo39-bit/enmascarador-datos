@@ -1,0 +1,101 @@
+{
+  "name": "enmascarador-datos",
+  "displayName": "Enmascarador de Datos en BD",
+  "description": "Detecta columnas sensibles, simula (Dry Run) y enmascara bases SQLite desde VS Code usando el Enmascarador de Datos en BD. Incluye historial y dashboard de utilización.",
+  "version": "1.0.0",
+  "publisher": "grupo9-upt",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/UPT-FAING-EPIS/si783-2026-ii-si783-2026-ii-proyecto-group-9"
+  },
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Data Science", "Other"],
+  "keywords": ["enmascaramiento", "datos sensibles", "sqlite", "privacidad", "ley 29733", "data masking"],
+  "main": "./extension.js",
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {"command": "enmascarador.configurar", "title": "Configurar conexión", "category": "Enmascarador", "icon": "$(plug)"},
+      {"command": "enmascarador.cerrarSesion", "title": "Cerrar sesión (borrar token)", "category": "Enmascarador"},
+      {"command": "enmascarador.analizar", "title": "Detectar columnas sensibles", "category": "Enmascarador", "icon": "$(search)"},
+      {"command": "enmascarador.dryRun", "title": "Simular enmascaramiento (Dry Run)", "category": "Enmascarador", "icon": "$(eye)"},
+      {"command": "enmascarador.enmascarar", "title": "Enmascarar copia de la base de datos", "category": "Enmascarador", "icon": "$(shield)"},
+      {"command": "enmascarador.dashboard", "title": "Dashboard de utilización", "category": "Enmascarador", "icon": "$(graph)"},
+      {"command": "enmascarador.historial.refrescar", "title": "Actualizar historial", "category": "Enmascarador", "icon": "$(refresh)"},
+      {"command": "enmascarador.abrirWeb", "title": "Abrir la aplicación web", "category": "Enmascarador", "icon": "$(link-external)"}
+    ],
+    "menus": {
+      "explorer/context": [
+        {"command": "enmascarador.analizar", "when": "resourceExtname =~ /^\\.(db|sqlite|sqlite3|db3)$/", "group": "enmascarador@1"},
+        {"command": "enmascarador.dryRun", "when": "resourceExtname =~ /^\\.(db|sqlite|sqlite3|db3)$/", "group": "enmascarador@2"},
+        {"command": "enmascarador.enmascarar", "when": "resourceExtname =~ /^\\.(db|sqlite|sqlite3|db3)$/", "group": "enmascarador@3"}
+      ],
+      "view/title": [
+        {"command": "enmascarador.historial.refrescar", "when": "view == enmascarador.historial", "group": "navigation@1"},
+        {"command": "enmascarador.dashboard", "when": "view == enmascarador.historial", "group": "navigation@2"},
+        {"command": "enmascarador.configurar", "when": "view == enmascarador.historial", "group": "navigation@3"}
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {"id": "enmascarador", "title": "Enmascarador", "icon": "media/activity.svg"}
+      ]
+    },
+    "views": {
+      "enmascarador": [
+        {"id": "enmascarador.historial", "name": "Historial de ejecuciones"}
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "enmascarador.historial",
+        "contents": "Enmascare bases SQLite sin salir del editor.\n[Configurar conexión](command:enmascarador.configurar)\nClic derecho sobre un archivo .db → Detectar columnas sensibles, Dry Run o Enmascarar."
+      }
+    ],
+    "configuration": {
+      "title": "Enmascarador de Datos",
+      "properties": {
+        "enmascarador.servidor": {
+          "type": "string",
+          "default": "https://enmascarador-deploy-production.up.railway.app",
+          "description": "URL de la aplicación web del Enmascarador (sin / al final)."
+        },
+        "enmascarador.perfil": {
+          "type": "string",
+          "default": "",
+          "enum": ["", "BANCARIO", "SALUD", "RETAIL"],
+          "enumDescriptions": ["Detección automática", "Perfil Bancario / Financiero", "Perfil Salud", "Perfil Retail"],
+          "description": "Perfil de enmascaramiento que se aplica antes de la detección automática."
+        },
+        "enmascarador.muestraDryRun": {
+          "type": "number",
+          "default": 10,
+          "minimum": 5,
+          "maximum": 100,
+          "description": "Filas por tabla que muestra el Dry Run."
+        },
+        "enmascarador.diasDashboard": {
+          "type": "number",
+          "default": 30,
+          "enum": [7, 30, 90],
+          "description": "Periodo del dashboard de utilización (días)."
+        },
+        "enmascarador.limiteHistorial": {
+          "type": "number",
+          "default": 25,
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Ejecuciones que muestra la vista de historial."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "package": "npx --yes @vscode/vsce@3.2.1 package --no-dependencies"
+  }
+}

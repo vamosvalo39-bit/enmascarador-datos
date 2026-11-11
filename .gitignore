@@ -27,8 +27,10 @@ enmascarador-data/
 Thumbs.db
 ~$*.docx
 
-# Claude Code (configuración local)
-.claude/
+# Claude Code: la configuración local no se versiona; el skill y el agente del proyecto sí
+.claude/*
+!.claude/skills/
+!.claude/agents/
 
 # Terraform (el .terraform.lock.hcl sí se versiona)
 infra/.terraform/
@@ -39,3 +41,7 @@ terraform.tfvars
 
 # Backups locales
 backups/
+
+# Paquetes de la extensión de VS Code (se generan en cada Release)
+*.vsix
+integraciones/vscode-enmascarador/node_modules/
