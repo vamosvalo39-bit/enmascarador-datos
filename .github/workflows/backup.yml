@@ -14,8 +14,10 @@
 #
 #  Sin secretos se ejecuta en modo DEMO sobre una BD temporal con el esquema de Liquibase
 #  y datos de demostración, para que la estrategia y el reporte siempre se puedan comprobar.
-#  Secretos: TF_STATE_PASSPHRASE (para leer la conexión), DB_ADMIN_USER, DB_ADMIN_PASSWORD,
-#            BACKUP_ENCRYPTION_KEY (opcional)
+#  Secretos (conexión a Railway, una de dos formas):
+#    - RAILWAY_DATABASE_URL: la DATABASE_PUBLIC_URL del servicio Postgres de Railway (forma directa), o
+#    - TF_STATE_PASSPHRASE + DB_ADMIN_USER + DB_ADMIN_PASSWORD (lee host y puerto de las salidas de Terraform)
+#    BACKUP_ENCRYPTION_KEY (opcional): cifra la copia con GPG
 # ==================================================================
 name: Backup de la base de datos
 
@@ -71,6 +73,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
+      RAILWAY_DATABASE_URL: ${{ secrets.RAILWAY_DATABASE_URL }}
       TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
       DB_ADMIN_USER: ${{ secrets.DB_ADMIN_USER }}
       DB_ADMIN_PASSWORD: ${{ secrets.DB_ADMIN_PASSWORD }}
@@ -88,8 +91,12 @@ jobs:
       - name: Modo y tipo de backup
         id: modo
         run: |
-          if [ -n "$TF_STATE_PASSPHRASE" ] && [ -n "$DB_ADMIN_USER" ] && [ -n "$DB_ADMIN_PASSWORD" ]; then
+          if [ -n "$RAILWAY_DATABASE_URL" ]; then
             echo "modo=railway" >> "$GITHUB_OUTPUT"
+            echo "origen=url" >> "$GITHUB_OUTPUT"
+          elif [ -n "$TF_STATE_PASSPHRASE" ] && [ -n "$DB_ADMIN_USER" ] && [ -n "$DB_ADMIN_PASSWORD" ]; then
+            echo "modo=railway" >> "$GITHUB_OUTPUT"
+            echo "origen=terraform" >> "$GITHUB_OUTPUT"
           else
             echo "modo=demo" >> "$GITHUB_OUTPUT"
             echo "::notice::Sin secretos de Railway: backup en modo demo sobre una BD temporal."
@@ -120,8 +127,55 @@ jobs:
           psql -X -q -v ON_ERROR_STOP=1 -d enmascarador_app -f scripts/backup/datos_demo.sql
 
       - name: Leer la conexión de Railway (salidas de Terraform)
+        if: steps.modo.outputs.origen == 'terraform'
+        run: |
+          bash scripts/ci/railway-salidas.sh
+          {
+            echo "RW_DB_USER=$DB_ADMIN_USER"
+            echo "RW_DB_PASSWORD=$DB_ADMIN_PASSWORD"
+            echo "RW_DB_SSLMODE=require"
+          } >> "$GITHUB_ENV"
+
+      - name: Leer la conexión de Railway (RAILWAY_DATABASE_URL)
+        if: steps.modo.outputs.origen == 'url'
+        run: |
+          python3 - <<'PY'
+          import os, urllib.parse
+          u = urllib.parse.urlparse(os.environ["RAILWAY_DATABASE_URL"].strip())
+          pw = urllib.parse.unquote(u.password or "")
+          print(f"::add-mask::{pw}")
+          print(f"::add-mask::{u.hostname}")
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"RW_DB_HOST={u.hostname}\nRW_DB_PORT={u.port or 5432}\nRW_DB_NAME={u.path.lstrip('/')}\n")
+              f.write(f"RW_DB_USER={urllib.parse.unquote(u.username or '')}\nRW_DB_PASSWORD={pw}\nRW_DB_SSLMODE=prefer\n")
+          PY
+
+      - name: Ajustar el cliente a la versión del servidor de Railway
+        id: version
         if: steps.modo.outputs.modo == 'railway'
-        run: bash scripts/ci/railway-salidas.sh
+        run: |
+          export PGHOST="$RW_DB_HOST" PGPORT="$RW_DB_PORT" PGDATABASE="$RW_DB_NAME" \
+                 PGUSER="$RW_DB_USER" PGPASSWORD="$RW_DB_PASSWORD" PGSSLMODE="$RW_DB_SSLMODE"
+          NUM=$(psql -X -At -c "SHOW server_version_num")
+          MAJOR=$((NUM / 10000))
+          echo "PostgreSQL del servidor: $MAJOR ($NUM)"
+          echo "major=$MAJOR" >> "$GITHUB_OUTPUT"
+          if [ "$MAJOR" != "$PG_MAJOR" ]; then
+            # pg_dump debe ser de la misma versión mayor que el servidor: se instala del repositorio oficial (PGDG)
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+              | sudo tee /etc/apt/sources.list.d/pgdg.list > /dev/null
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq "postgresql-client-$MAJOR" > /dev/null
+            echo "/usr/lib/postgresql/$MAJOR/bin" >> "$GITHUB_PATH"
+            # La restauración se verifica en un PostgreSQL de la misma versión (puerto 5433)
+            docker run -d --name verificacion -e POSTGRES_PASSWORD=postgres -p 5433:5432 "postgres:$MAJOR"
+            for i in $(seq 1 30); do docker exec verificacion pg_isready -U postgres > /dev/null 2>&1 && break; sleep 2; done
+            echo "verify_port=5433" >> "$GITHUB_OUTPUT"
+          else
+            echo "verify_port=5432" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Backup (scripts/backup/backup.sh)
         id: backup
@@ -130,7 +184,7 @@ jobs:
         run: |
           if [ "${{ steps.modo.outputs.modo }}" = "railway" ]; then
             export PGHOST="$RW_DB_HOST" PGPORT="$RW_DB_PORT" PGDATABASE="$RW_DB_NAME" \
-                   PGUSER="$DB_ADMIN_USER" PGPASSWORD="$DB_ADMIN_PASSWORD" PGSSLMODE=require
+                   PGUSER="$RW_DB_USER" PGPASSWORD="$RW_DB_PASSWORD" PGSSLMODE="$RW_DB_SSLMODE"
           else
             export PGHOST=localhost PGUSER=postgres PGPASSWORD=postgres PGDATABASE=enmascarador_app
           fi
@@ -140,6 +194,7 @@ jobs:
         id: verificar
         env:
           PGHOST: localhost
+          PGPORT: ${{ steps.version.outputs.verify_port || '5432' }}
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: verificacion_restore
@@ -159,7 +214,7 @@ jobs:
             echo "| Campo | Valor |"
             echo "|---|---|"
             echo "| Estado | ${{ job.status }} |"
-            echo "| Modo | ${{ steps.modo.outputs.modo }} |"
+            echo "| Modo | ${{ steps.modo.outputs.modo }} ${{ steps.version.outputs.major && format('(PostgreSQL {0})', steps.version.outputs.major) || '' }} |"
             echo "| Tipo (GFS) | ${{ steps.modo.outputs.tipo }} · retención ${{ steps.modo.outputs.retencion }} días |"
             echo "| Disparador | ${{ github.event_name }} |"
             echo "| Fecha | $(date -u '+%Y-%m-%d %H:%M:%S UTC') |"
