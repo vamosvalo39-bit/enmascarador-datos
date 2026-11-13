@@ -47,7 +47,7 @@ curl -H "Authorization: Bearer $ENMASCARADOR_TOKEN" -H "Content-Type: applicatio
 Código: [`integraciones/vscode-enmascarador`](../integraciones/vscode-enmascarador). El `.vsix` se publica en cada
 GitHub Release y como artifact del workflow «Extensión VS Code».
 
-1. Instale: `code --install-extension enmascarador-vscode-<versión>.vsix`.
+1. Instale desde el [Marketplace](https://marketplace.visualstudio.com/items?itemName=grupo9-upt-enmascarador.enmascarador-datos) (buscar «Enmascarador de Datos en BD») o con `code --install-extension enmascarador-vscode-<versión>.vsix`.
 2. `Ctrl+Shift+P` → **Enmascarador: Configurar conexión** → URL de la aplicación y token.
 3. Clic derecho sobre un archivo `.db` / `.sqlite`:
    - **Detectar columnas sensibles**: panel con cada tabla, columna, tipo, técnica y motivo.
