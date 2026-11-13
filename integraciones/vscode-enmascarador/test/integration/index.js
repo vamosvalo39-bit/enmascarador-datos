@@ -14,7 +14,7 @@ const EXPECTED = [
 ];
 
 async function run() {
-    const ext = vscode.extensions.getExtension('grupo9-upt.enmascarador-datos');
+    const ext = vscode.extensions.getExtension('grupo9-upt-enmascarador.enmascarador-datos');
     assert.ok(ext, 'la extensión está instalada');
     await ext.activate();
     assert.ok(ext.isActive, 'la extensión se activa');
