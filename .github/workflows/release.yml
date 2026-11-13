@@ -5,7 +5,10 @@
 #  2. release    Crea el tag y el GitHub Release (WAR + reporte) y publica la imagen Docker en GHCR.
 #  3. deploy     Despliega la versión en el servicio de Railway aprovisionado por Terraform (infra.yml) con
 #                `railway up` (construye el Dockerfile) y comprueba /health.
-#                Necesita RAILWAY_TOKEN y TF_STATE_PASSPHRASE (para leer los IDs de Railway del estado).
+#                Secretos (una de dos formas):
+#                  - RAILWAY_PROJECT_TOKEN: token del proyecto de Railway (Settings → Tokens); despliega el
+#                    servicio RAILWAY_SERVICE (variable, por defecto «enmascarador-datos») en RAILWAY_APP_URL, o
+#                  - RAILWAY_TOKEN + TF_STATE_PASSPHRASE: lee los IDs del estado de Terraform (infra.yml).
 # ==================================================================
 name: Release y despliegue
 
@@ -187,15 +190,22 @@ jobs:
       name: produccion
       url: ${{ steps.salud.outputs.url }}
     env:
+      RAILWAY_PROJECT_TOKEN: ${{ secrets.RAILWAY_PROJECT_TOKEN }}
       RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
       TF_STATE_PASSPHRASE: ${{ secrets.TF_STATE_PASSPHRASE }}
+      RAILWAY_SERVICE: ${{ vars.RAILWAY_SERVICE || 'enmascarador-datos' }}
+      RAILWAY_APP_URL: ${{ vars.RAILWAY_APP_URL || 'https://enmascarador-datos-production.up.railway.app' }}
     steps:
       - name: Verificar secretos
         id: check
         run: |
-          if [ -n "$RAILWAY_API_TOKEN" ] && [ -n "$TF_STATE_PASSPHRASE" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else
+          if [ -n "$RAILWAY_PROJECT_TOKEN" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"; echo "origen=proyecto" >> "$GITHUB_OUTPUT"
+          elif [ -n "$RAILWAY_API_TOKEN" ] && [ -n "$TF_STATE_PASSPHRASE" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"; echo "origen=terraform" >> "$GITHUB_OUTPUT"
+          else
             echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::Faltan RAILWAY_TOKEN o TF_STATE_PASSPHRASE. Se omite el despliegue (el release sí se creó)."
+            echo "::warning::Falta RAILWAY_PROJECT_TOKEN (o RAILWAY_TOKEN + TF_STATE_PASSPHRASE). Se omite el despliegue (el release sí se creó)."
           fi
 
       - uses: actions/checkout@v4
@@ -204,7 +214,7 @@ jobs:
           ref: ${{ needs.release.outputs.version }}
 
       - name: Leer los IDs de Railway (salidas de Terraform)
-        if: steps.check.outputs.ok == 'true'
+        if: steps.check.outputs.origen == 'terraform'
         run: bash scripts/ci/railway-salidas.sh
 
       - name: Desplegar con railway up
@@ -212,7 +222,13 @@ jobs:
         run: |
           npm install -g @railway/cli@5 --silent
           railway --version
-          railway up --ci --project "$RW_PROJECT_ID" --environment "$RW_ENVIRONMENT_ID" --service "$RW_APP_SERVICE_ID"
+          if [ "${{ steps.check.outputs.origen }}" = "proyecto" ]; then
+            # El token de proyecto ya fija el proyecto y el entorno; solo se indica el servicio
+            echo "RW_APP_URL=$RAILWAY_APP_URL" >> "$GITHUB_ENV"
+            RAILWAY_TOKEN="$RAILWAY_PROJECT_TOKEN" railway up --ci --service "$RAILWAY_SERVICE"
+          else
+            railway up --ci --project "$RW_PROJECT_ID" --environment "$RW_ENVIRONMENT_ID" --service "$RW_APP_SERVICE_ID"
+          fi
 
       - name: Comprobar /health
         id: salud
