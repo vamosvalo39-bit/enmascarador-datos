@@ -236,7 +236,7 @@ el costo mensual con los recursos de `infra/main.tf`, los precios de lista de Ra
 
 ## Documentación técnica (generada automáticamente)
 
-> Generada por el workflow `docs.yml` el 2026-11-11 05:48 UTC. No edite esta sección a mano.
+> Generada por el workflow `docs.yml` el 2026-11-15 02:41 UTC. No edite esta sección a mano.
 
 ### Diccionario de datos
 
