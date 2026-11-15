@@ -60,8 +60,19 @@ entity ejecucion_log {
   * ejecucion_id : INTEGER <<FK>>
   * linea : VARCHAR(1000)
 }
+entity api_token {
+  * id : INTEGER <<PK>>
+  --
+  * usuario : VARCHAR(50)
+  * nombre : VARCHAR(80)
+  * prefijo : VARCHAR(12)
+  * token_hash : VARCHAR(64) <<UNIQUE>>
+  * creado_en : VARCHAR(19)
+  ultimo_uso : VARCHAR(19)
+}
 perfil ||--o{ perfil_regla
 ejecucion ||--o{ ejecucion_detalle
 ejecucion ||--o{ ejecucion_log
 usuario ||..o{ ejecucion : username = usuario
+usuario ||..o{ api_token : username = usuario
 @enduml
