@@ -15,6 +15,18 @@ información personal (Ley N.° 29733).
 
 ---
 
+## Marco metodológico
+
+| Nivel | Elección del proyecto |
+|-------|-----------------------|
+| **Tipo** | Enmascaramiento **estático**: genera una copia en la que el dato real ya no existe (el dinámico, como SQL Server DDM, solo lo oculta al consultar) |
+| **Metodología** | **DAMA-DMBOK 2** (DAMA International, 2017): Gobierno de datos → Seguridad de datos (cap. 7) |
+| **Marco normativo** | **GDPR** (Reglamento UE 2016/679, arts. 25 y 32) y **Ley N.° 29733** (art. 28.4; reglamento D.S. 016-2024-JUS) |
+
+Técnicas: sustitución, mezcla, variación de fechas y montos, cifrado FF1 (NIST SP 800-38G) y claves deterministas
+HMAC-SHA256 (RFC 2104). Documento completo con fuentes:
+[docs/MARCO_METODOLOGICO.docx](docs/MARCO_METODOLOGICO.docx).
+
 ## Funcionalidades
 
 | Requerimiento | Implementación |
@@ -77,7 +89,7 @@ docs/sql/        BD demo FinanTech para MySQL, PostgreSQL y SQLite
 integraciones/   vscode-enmascarador/ (extensión de VS Code) y cli/ (CLI para terminal y agentes)
 .claude/         skills/enmascarador (skill) y agents/enmascarador-dba.md (agente) de Claude Code
 config/          checkstyle.xml (estándar de programación verificado en cada build)
-docs/            MANUAL_USUARIO.md, INTEGRACIONES.md, ESTANDAR_PROGRAMACION.md y benchmark/
+docs/            MANUAL_USUARIO.md, INTEGRACIONES.md, ESTANDAR_PROGRAMACION.md, MARCO_METODOLOGICO.docx y benchmark/
 infra/           Terraform (Railway: servicio web + PostgreSQL 16), pruebas (tests/*.tftest.hcl) y costos.json
 liquibase/       Changelog de la BD interna: tablas, índices, restricciones, comentarios y vistas de uso
 scripts/         backup/ (backup.sh, restore.sh), docs/ (generador del README), costos/, ci/ (estado de Terraform)
