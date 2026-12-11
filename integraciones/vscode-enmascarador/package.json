@@ -2,7 +2,7 @@
   "name": "enmascarador-datos",
   "displayName": "Enmascarador de Datos en BD",
   "description": "Detecta columnas sensibles, simula (Dry Run) y enmascara bases SQLite desde VS Code usando el Enmascarador de Datos en BD. Incluye historial y dashboard de utilización.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "grupo9-upt-enmascarador",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -61,7 +61,7 @@
       "properties": {
         "enmascarador.servidor": {
           "type": "string",
-          "default": "https://enmascarador-datos-production.up.railway.app",
+          "default": "https://enmascarador-datos-production-d0bbef64.up.railway.app",
           "description": "URL de la aplicación web del Enmascarador (sin / al final)."
         },
         "enmascarador.perfil": {

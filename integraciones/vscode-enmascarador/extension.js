@@ -92,7 +92,7 @@ async function configurar(context) {
     const url = await vscode.window.showInputBox({
         title: 'Enmascarador: URL del servidor (1/2)',
         value: config().get('servidor'),
-        prompt: 'Dirección de la aplicación, por ejemplo https://enmascarador-datos-production.up.railway.app',
+        prompt: 'Dirección de la aplicación, por ejemplo https://enmascarador-datos-production-d0bbef64.up.railway.app',
         ignoreFocusOut: true,
         validateInput: (v) => (/^https?:\/\/\S+$/i.test(v.trim()) ? null : 'Debe empezar con http:// o https://')
     });

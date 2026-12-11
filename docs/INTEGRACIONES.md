@@ -39,7 +39,7 @@ parámetro `nombre`. El servidor borra el archivo al terminar (RN06). Los errore
 
 ```bash
 curl -H "Authorization: Bearer $ENMASCARADOR_TOKEN" -H "Content-Type: application/octet-stream" \
-     --data-binary @clientes.db "https://enmascarador-datos-production.up.railway.app/api/v1/sqlite/analizar?nombre=clientes.db"
+     --data-binary @clientes.db "https://enmascarador-datos-production-d0bbef64.up.railway.app/api/v1/sqlite/analizar?nombre=clientes.db"
 ```
 
 ## 3. Extensión de Visual Studio Code
@@ -64,7 +64,7 @@ Pruebas: `npm test` (cliente de la API y vistas) y una prueba de integración qu
 Código: [`integraciones/cli/enmascarador.js`](../integraciones/cli/enmascarador.js) (Node.js 18+, sin dependencias).
 
 ```bash
-export ENMASCARADOR_URL=https://enmascarador-datos-production.up.railway.app
+export ENMASCARADOR_URL=https://enmascarador-datos-production-d0bbef64.up.railway.app
 export ENMASCARADOR_TOKEN=enm_…
 node integraciones/cli/enmascarador.js analizar clientes.db --perfil BANCARIO
 node integraciones/cli/enmascarador.js dryrun clientes.db --limite 5

@@ -27,7 +27,7 @@ aplicación web del [Enmascarador de Datos en BD](https://github.com/UPT-FAING-E
 
 | Ajuste | Predeterminado | Descripción |
 |---|---|---|
-| `enmascarador.servidor` | `https://enmascarador-datos-production.up.railway.app` | URL de la aplicación |
+| `enmascarador.servidor` | `https://enmascarador-datos-production-d0bbef64.up.railway.app` | URL de la aplicación |
 | `enmascarador.perfil` | detección automática | `BANCARIO`, `SALUD` o `RETAIL` |
 | `enmascarador.muestraDryRun` | 10 | Filas por tabla en el Dry Run (5–100) |
 | `enmascarador.diasDashboard` | 30 | Periodo del dashboard: 7, 30 o 90 días |
